@@ -40,19 +40,21 @@ footer{padding:0 6px}footer>details{border:0;padding:4px 0;margin:0}footer>detai
 .track-ruler span:first-child{translate:0 0}.track-ruler span:last-child{translate:-100% 0}.track-playhead{position:absolute;inset-block:0;pointer-events:none;border-left:1px solid #91f9e4;z-index:2}
 .track-segment{position:absolute;top:50%;height:8px;translate:0 -50%;border-radius:4px;border:1px solid var(--rig-color);background:color-mix(in srgb,var(--rig-color) 34%,#192330);touch-action:none;cursor:grab}
 .track-segment:focus-visible,.speed-control:focus-visible{outline:2px solid white}.track-edge{position:absolute;top:-3px;height:12px;width:10px;border-radius:50%;background:var(--rig-color);cursor:ew-resize}.track-edge:first-child{left:-3px}.track-edge:last-child{right:-3px}
-.speed-control{position:absolute;inset-block:0;touch-action:none;cursor:crosshair;color:var(--rig-color)}.speed-control svg{display:block;width:100%;height:100%}.speed-control svg *{vector-effect:non-scaling-stroke}
-.speed-row{min-height:48px}.speed-title{color:#b3c2d0;font-size:11px;align-self:center;padding-left:12px}
+.speed-control{position:absolute;inset-block:0;touch-action:none;cursor:default;color:var(--rig-color)}.speed-control svg{display:block;width:100%;height:100%}.speed-control svg *{vector-effect:non-scaling-stroke}
+.speed-point,.speed-hover{position:absolute;pointer-events:none;translate:-50% -50%;border-radius:50%;background:currentColor;width:7px;height:7px;border:1px solid #121c29}
+.speed-point.is-active{background:#fff;box-shadow:0 0 0 2px currentColor}
+.speed-hover{width:9px;height:9px;background:#fff}
+.speed-row{min-height:78px}.speed-title{color:#b3c2d0;font-size:11px;align-self:center;padding-left:12px}
 .sky-controls{display:grid;grid-template-columns:94px minmax(0,1fr);gap:8px;align-items:center}.sky-controls[hidden]{display:none}.sky-controls label{font-size:12px}.sky-controls input[type=range]{max-width:53%}
 .sun-dial{position:relative;display:grid;place-items:center;width:87px;aspect-ratio:1;border:1px solid #718093;border-radius:50%;background:#0b131d;touch-action:none;color:#ffbd62;cursor:crosshair}.sun-dial i{width:10px;height:10px;background:#ffbd62;border:2px solid #ffebbb;border-radius:50%;position:absolute;pointer-events:none}.sun-dial output{font-size:12px}
 @media(max-width:700px){.tracks{--track-label:100px;}.track-title button{font-size:10px}}
 
 body{height:100dvh;display:flex;flex-direction:column}
 header{flex:none}
-#editor{--preview-width:clamp(238px,24vw,420px);--inspector-width:clamp(222px,21vw,350px);--timeline-height:clamp(184px,32vh,320px);--divider:5px;display:grid;flex:1 1 0;min-height:540px;grid-template-columns:minmax(0,1fr) var(--divider) min(var(--inspector-width),34%) var(--divider) min(var(--preview-width),42%);grid-template-rows:minmax(300px,1fr) var(--divider) min(var(--timeline-height),calc(100% - 305px))}
+#editor{--inspector-width:clamp(265px,24vw,385px);--timeline-height:clamp(184px,32vh,320px);--divider:5px;display:grid;flex:1 1 0;min-height:540px;grid-template-columns:minmax(0,1fr) var(--divider) min(var(--inspector-width),46%);grid-template-rows:minmax(300px,1fr) var(--divider) min(var(--timeline-height),calc(100% - 305px))}
 #stage{grid-area:1 / 1}
-#inspector-panel{grid-area:1 / 3;min-height:0}
-#preview-panel{grid-area:1 / 5 / -1;min-height:0;background:var(--panel);padding:8px}
-#timeline{grid-area:3 / 1 / 4 / 4;min-width:0;min-height:0;overflow:auto;background:var(--panel);border-top:0}
+#inspector-panel{grid-area:1 / 3 / -1;min-height:0;background:var(--panel);padding:8px}
+#timeline{grid-area:3 / 1;min-width:0;min-height:0;overflow:auto;background:var(--panel);border-top:0}
 #timeline details[open]{height:100%;display:flex;flex-direction:column}
 #timeline details[open]::details-content{display:flex;flex-direction:column;flex:1;min-height:0}
 #timeline details:not([open])>.transport{display:none}
@@ -64,17 +66,14 @@ header{flex:none}
 #scrub{min-width:75px}
 #clock{white-space:nowrap;font-variant-numeric:tabular-nums}
 .zoom-control{display:inline-flex;gap:5px;align-items:center;font-size:12px;white-space:nowrap}
-#timeline-zoom{background:#222d3a;border:1px solid #617386;position:relative;display:grid;place-items:center;width:29px;height:29px;padding:0;border-radius:50%;touch-action:none;cursor:ew-resize}
-#timeline-zoom:hover{border-color:var(--mint)}
-#timeline-zoom::after{content:'';position:absolute;inset:4px;transform:rotate(var(--dial-angle,-135deg));pointer-events:none;background:linear-gradient(var(--mint),var(--mint)) top center / 2px 6px no-repeat}
+#timeline-zoom{width:clamp(62px,8vw,118px);margin:0;cursor:ew-resize}
 #zoom-value{min-width:4ch;font-variant-numeric:tabular-nums}
 .splitter{touch-action:none;background:var(--line);outline-offset:-1px;z-index:4}
 .splitter:hover,.splitter:focus-visible,.splitter[data-dragging]{background:var(--mint)}
 .splitter[aria-orientation=vertical]{cursor:col-resize}
 .splitter[aria-orientation=horizontal]{cursor:row-resize}
-#inspector-divider{grid-area:1 / 2}
-#preview-divider{grid-area:1 / 4 / -1}
-#timeline-divider{grid-area:2 / 1 / 3 / 4}
+#inspector-divider{grid-area:1 / 2 / -1}
+#timeline-divider{grid-area:2 / 1}
 #editor.alternate{display:block;flex:1 0 auto;min-height:0}
 #editor.alternate :is(#stage,aside,.splitter){display:none}
 #editor.alternate #alt{display:block}
@@ -86,8 +85,7 @@ header{flex:none}
   #editor .splitter{display:none}
   #stage{height:50vh;min-height:280px}
   #timeline{order:1;height:230px;border-top:1px solid var(--line)}
-  #preview-panel{order:2;border-top:1px solid var(--line)}
-  #inspector-panel{order:3;border-top:1px solid var(--line)}
+  #inspector-panel{order:2;border-top:1px solid var(--line)}
 }
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.179.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.179.1/examples/jsm/"}}</script></head>
@@ -95,9 +93,10 @@ header{flex:none}
 <main id="editor">
   <section class="stage" id="stage"><div class="toolbar" id="tools"></div><div class="stage-labels" id="stage-labels" aria-hidden="true"></div><div class="hint" id="hint"></div></section>
   <div class="splitter" id="inspector-divider" role="separator" tabindex="0" aria-label="Resize inspector" aria-controls="inspector-panel" aria-orientation="vertical"></div>
-  <aside id="inspector-panel" aria-label="Inspector"><div id="inspector"></div></aside>
-  <div class="splitter" id="preview-divider" role="separator" tabindex="0" aria-label="Resize camera preview" aria-controls="preview-panel" aria-orientation="vertical"></div>
-  <aside id="preview-panel" aria-label="Camera preview"><details id="editor-preview" open><summary>Camera preview</summary><canvas id="preview"></canvas></details></aside>
+  <aside id="inspector-panel" aria-label="Inspector">
+    <details id="editor-preview" open><summary>Render Preview</summary><canvas id="preview"></canvas></details>
+    <div id="inspector"></div>
+  </aside>
   <div class="splitter" id="timeline-divider" role="separator" tabindex="0" aria-label="Resize timeline" aria-controls="timeline" aria-orientation="horizontal"></div>
   <section class="alt" id="alt"></section>
   <footer id="timeline"><details open><summary>Timeline</summary>
@@ -107,7 +106,7 @@ header{flex:none}
       <button id="timeline-end" aria-label="Go to end" title="Go to end">⏭</button>
       <output id="clock"></output>
       <input id="scrub" aria-label="Playhead" type="range" min="0" max="8" step=".01" value="0">
-      <div class="zoom-control"><span id="zoom-label">Zoom</span><div id="timeline-zoom" role="slider" tabindex="0" aria-labelledby="zoom-label" aria-valuemin="100" aria-valuemax="800" title="Drag right or up to zoom in. Drag left or down to zoom out."></div><output id="zoom-value"></output></div>
+      <label class="zoom-control">Zoom <input id="timeline-zoom" type="range" min="100" max="800" step="25" value="100"><output id="zoom-value" for="timeline-zoom"></output></label>
     </div>
     <div class="tracks" id="tracks"><div class="track-content" id="track-content"></div></div>
   </details></footer>
@@ -465,7 +464,7 @@ else {
   if(r.endFov!==null)options.append(number('End field of view (°)',r.endFov,n=>r.endFov=n,.1,{min:10,max:110}));
 }
 entity.append(options);
-if(r.type==='light')actions.append(button('Duplicate',()=>{const copy=rig(r.name+' (duplicated)',r.color,r.points.map(p=>p.toArray()),r.type);Object.assign(copy,{shot:r.shot,shape:r.shape,travel:r.travel,power:r.power,hue:r.hue,soft:r.soft,focus:[...r.focus],target:r.target,rotation:[...r.rotation],start:r.start,ease:r.ease,peak:r.peak,angle:r.angle,decay:r.decay});rigs.push(copy);dirty=true;select(copy);}));
+if(r.type==='light')actions.append(button('Duplicate',()=>{const copy=rig(r.name+' (duplicated)',r.color,r.points.map(p=>p.toArray()),r.type);Object.assign(copy,{shot:r.shot,shape:r.shape,travel:r.travel,power:r.power,hue:r.hue,soft:r.soft,focus:[...r.focus],target:r.target,rotation:[...r.rotation],start:r.start,ease:r.ease,peak:r.peak,speedProfile:r.speedProfile?structuredClone(r.speedProfile):undefined,angle:r.angle,decay:r.decay});rigs.push(copy);dirty=true;select(copy);}));
 actions.append(button('Delete',()=>{selected=r;deleteSelection();}));
 
 }
@@ -516,7 +515,7 @@ function skyInspector(){
   panel.append(presets);return panel;
 }
 const openTracks=new WeakSet();
-const initialLight=rigs.find(r=>r.type==='light');if(initialLight)openTracks.add(initialLight);
+let cameraTrackOpen=true;
 const shotLength=r=>r.shot?2:6;
 const shotOrigin=r=>r.shot?6:0;
 const travelTime=r=>Math.min(r.travel??shotLength(r),shotLength(r)-r.start);
@@ -530,20 +529,141 @@ function pathFraction(t,ease,peak){
   return t+ease*adjustment;
 }
 
+// Custom curves use m/s. Integrate each smooth transition to get distance along the path.
+function curveDistance(points,t){
+  let distance=0;
+  for(let i=1;i<points.length;i++){
+    const [from,a]=points[i-1], [to,b]=points[i];
+    const span=to-from, x=T.MathUtils.clamp((t-from)/span,0,1);
+    distance+=span*(a*x+(b-a)*(x**3-x**4/2));
+    if(t<=to)break;
+  }
+  return distance;
+}
+function curveSpeed(points,t){
+  const i=points.findIndex(([time],index)=>index>0&&time>=t);
+  if(i<0)return points.at(-1)[1];
+  const [from,a]=points[i-1], [to,b]=points[i];
+  const x=(t-from)/(to-from);
+  return T.MathUtils.lerp(a,b,x*x*(3-2*x));
+}
+function defaultSpeedPoints(r,average){
+  return [0,r.peak/2,r.peak,(1+r.peak)/2,1].map(t=>[t,speedAt(t,r.ease,r.peak)*average]);
+}
+const speedY=(speed,max)=>.92-.84*speed/max;
 let trackBindings=[];
 function syncTracks(){
   for(const track of trackBindings){
-    const {rig:r,segment,graph,graphPath,speedText}=track;
-    const start=(shotOrigin(r)+r.start)/8*100,width=travelTime(r)/8*100;
+    const {rig:r,segment,editor}=track;
+    const duration=travelTime(r);
+    const start=(shotOrigin(r)+r.start)/8*100,width=duration/8*100;
     segment.style.left=start+'%';segment.style.width=width+'%';
-    segment.title=r.name+' · '+r.start.toFixed(2)+'–'+(r.start+travelTime(r)).toFixed(2)+' s within shot';
-    if(graph){
-      graph.style.left=start+'%';graph.style.width=width+'%';
-      graphPath.setAttribute('d',Array.from({length:41},(_,i)=>{const t=i/40;return (i?'L':'M')+(t*100)+','+(43-speedAt(t,r.ease,r.peak)*19);}).join(' '));
-      const topSpeed=speedAt(r.peak,r.ease,r.peak)*path(r).getLength()/travelTime(r);
-      speedText.textContent='Peak '+topSpeed.toFixed(2)+' m/s';
-    }
+    segment.title=r.name+' · '+r.start.toFixed(2)+'–'+(r.start+duration).toFixed(2)+' s within shot';
+    if(!editor)continue;
+    const {graph,line,points,active}=editor;
+    graph.style.left=start+'%';graph.style.width=width+'%';
+    const distance=path(r).getLength(), average=duration>0?distance/duration:0;
+    editor.average=average;
+    editor.max=r.speedProfile?.max??Math.max(1,Math.ceil(average*(1+r.ease)*2));
+    const samples=r.speedProfile?.points.flatMap(([t],i,all)=>i===0?[t]:Array.from({length:8},(_,j)=>T.MathUtils.lerp(all[i-1][0],t,(j+1)/8)))??Array.from({length:65},(_,i)=>i/64);
+    line.setAttribute('d',samples.map((t,i)=>{
+      const speed=r.speedProfile?curveSpeed(r.speedProfile.points,t):speedAt(t,r.ease,r.peak)*average;
+      return (i?'L':'M')+(t*100)+','+(speedY(speed,editor.max)*100);
+    }).join(' '));
+    points.replaceChildren(...(r.speedProfile?.points??[]).map(([t,speed],i)=>{
+      const dot=document.createElement('span');
+      dot.className='speed-point'+(i===active?' is-active':'');
+      dot.style.left=t*100+'%';dot.style.top=speedY(speed,editor.max)*100+'%';
+      return dot;
+    }));
+    const target=r.speedProfile?curveDistance(r.speedProfile.points,1)*duration:distance;
+    const note=target<distance-.01?' · '+(distance-target).toFixed(2)+' m short of path end':target>distance+.01?' · Reaches path end early':'';
+    graph.title='0–'+editor.max+' m/s'+note;
   }
+}
+function makeSpeedEditor(track,lane){
+  const r=track.rig, graph=document.createElement('div');
+  graph.className='speed-control';graph.tabIndex=0;
+  graph.style.setProperty('--rig-color',rigColor(r));
+  graph.setAttribute('aria-label','Speed curve for '+r.name+'. Click to add a point, drag to adjust. Use Tab to focus, brackets to select points, arrow keys to move, and Delete to remove.');
+  const ns='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(ns,'svg'), line=document.createElementNS(ns,'path');
+  svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');
+  line.setAttribute('fill','none');line.setAttribute('stroke','currentColor');line.setAttribute('stroke-width','2');
+  svg.append(line);
+  const points=document.createElement('span'), hover=document.createElement('span');
+  hover.className='speed-hover';hover.hidden=true;
+  graph.append(svg,points,hover);lane.append(graph);
+  const editor={graph,line,points,active:0};
+  track.editor=editor;
+
+  const profile=()=>r.speedProfile??(r.speedProfile={max:editor.max,points:defaultSpeedPoints(r,editor.average)});
+  const update=()=>{markDirty();syncTracks();};
+  const move=(t,speed)=>{
+    const list=profile().points, i=editor.active;
+    const low=i>0?list[i-1][0]+.001:0, high=i<list.length-1?list[i+1][0]-.001:1;
+    if(i>0&&i<list.length-1)list[i][0]=T.MathUtils.clamp(t,low,high);
+    list[i][1]=T.MathUtils.clamp(speed,0,editor.max);
+    update();
+  };
+  const position=e=>{
+    const box=graph.getBoundingClientRect();
+    const t=T.MathUtils.clamp((e.clientX-box.left)/box.width,0,1);
+    const speed=T.MathUtils.clamp((.92-(e.clientY-box.top)/box.height)/.84,0,1)*editor.max;
+    return {t,speed,width:box.width};
+  };
+  const showHover=t=>{
+    const speed=r.speedProfile?curveSpeed(r.speedProfile.points,t):speedAt(t,r.ease,r.peak)*editor.average;
+    hover.style.left=t*100+'%';hover.style.top=speedY(speed,editor.max)*100+'%';hover.hidden=false;
+  };
+  graph.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary)return;
+    graph.focus({preventScroll:true});setPlaying(false);
+    graph.setPointerCapture(e.pointerId);
+    const {t,speed,width}=position(e), list=profile().points;
+    const tolerance=Math.max(.001,Math.min(.06,9/width));
+    const nearest=list.reduce((best,point,i)=>Math.abs(point[0]-t)<Math.abs(list[best][0]-t)?i:best,0);
+    if(Math.abs(list[nearest][0]-t)<=tolerance){
+      editor.active=nearest;
+      move(list[nearest][0],speed);
+    }else{
+      const index=list.findIndex(([time])=>time>t);
+      list.splice(index,0,[t,speed]);
+      editor.active=index;
+      update();
+    }
+    showHover(list[editor.active][0]);
+  };
+  graph.onpointermove=e=>{
+    const {t,speed}=position(e);
+    if(graph.hasPointerCapture(e.pointerId)){
+      move(t,speed);
+      showHover(r.speedProfile.points[editor.active][0]);
+    }else showHover(t);
+  };
+  graph.onpointerleave=()=>{hover.hidden=true;};
+  graph.onlostpointercapture=()=>{hover.hidden=true;};
+  graph.onkeydown=e=>{
+    if(!['[',']','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Delete','Insert'].includes(e.key))return;
+    e.preventDefault();e.stopPropagation();setPlaying(false);
+    const list=profile().points;
+    const i=editor.active, [t,speed]=list[i];
+    if(e.key==='['||e.key===']'){
+      editor.active=T.MathUtils.clamp(i+(e.key==='['?-1:1),0,list.length-1);
+    }else if(e.key==='Delete'){
+      if(i>0&&i<list.length-1){list.splice(i,1);editor.active=i-1;update();return;}
+    }else if(e.key==='Insert'){
+      const at=Math.min(i,list.length-2);
+      const next=(list[at][0]+list[at+1][0])/2;
+      if(list[at+1][0]-list[at][0]>.002){
+        list.splice(at+1,0,[next,curveSpeed(list,next)]);editor.active=at+1;update();return;
+      }
+    }else{
+      move(t+(e.key==='ArrowLeft'?-.01:e.key==='ArrowRight'?.01:0),speed+(e.key==='ArrowUp'?1:e.key==='ArrowDown'?-1:0)*editor.max/50);
+      return;
+    }
+    update();
+  };
 }
 function dragTrack(element,lane,r,tweak,onClick){
   element.addEventListener('pointerdown',e=>{
@@ -579,22 +699,20 @@ function renderTracks(){
     const chip=button('Shot '+(i+1),()=>seek(i?6:0));chip.className='track-shot';chip.dataset.trackShot=i;
     chip.style.left=i?'75%':'0';chip.style.width=i?'25%':'75%';lane.append(chip);
   }
-  for(const r of rigs){
-    const controls=document.createElement('div');controls.className='track-title';
-    const expanded=openTracks.has(r);
-    const toggle=button(expanded?'⌄':'›',()=>{if(expanded)openTracks.delete(r);else openTracks.add(r);renderTracks();});
-    toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label','Speed controls for '+r.name);
-    const label=button(r.name+' Path',()=>{if(r.shot!==shot())seek(shotOrigin(r));select(r);});
-    controls.append(toggle,label);
-    const lane=makeRow(controls);lane.style.setProperty('--rig-color',rigColor(r));
+  const selectTrack=r=>{if(r.shot!==shot())seek(shotOrigin(r));select(r);};
+  const fit=(value,min,max)=>T.MathUtils.clamp(Math.round(value*100)/100,min,max);
+  const makeSegment=(r,lane)=>{
     const segment=document.createElement('div');segment.className='track-segment';segment.tabIndex=0;segment.setAttribute('role','button');
-    segment.setAttribute('aria-label','Timing for '+r.name+'; drag to move or use its Path inspector');
-    segment.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();label.click();}};
+    segment.style.setProperty('--rig-color',rigColor(r));
+    const name=r.type==='camera'?'Camera, Shot '+(r.shot+1):r.name;
+    segment.setAttribute('aria-label','Timing for '+name+'; drag to move or use its Path inspector');
+    segment.onkeydown=e=>{
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();selectTrack(r);}
+    };
     lane.append(segment);
-    const fit=(value,min,max)=>T.MathUtils.clamp(Math.round(value*100)/100,min,max);
     dragTrack(segment,lane,r,(e,initial,box)=>{
       r.travel=initial.duration;r.start=fit(initial.start+(e.clientX-initial.x)/box.width*8,0,shotLength(r)-initial.duration);
-    },()=>label.click());
+    },()=>selectTrack(r));
     for(const edge of ['start','end']){
       const handle=document.createElement('span');handle.className='track-edge';handle.title='Drag to adjust '+edge;segment.append(handle);
       dragTrack(handle,lane,r,(e,initial,box)=>{
@@ -605,37 +723,48 @@ function renderTracks(){
       });
     }
     const track={rig:r,segment};trackBindings.push(track);
-    if(expanded){
-      const speedLabel=heading('Speed (m/s)','span');speedLabel.className='speed-title';
-      const speedText=heading('','span');speedLabel.append(document.createElement('br'),speedText);
-      const speedLane=makeRow(speedLabel,'speed-row');speedLane.style.setProperty('--rig-color',rigColor(r));
-      const graph=document.createElement('div');graph.className='speed-control';graph.tabIndex=0;
-      graph.setAttribute('aria-label','Speed curve for '+r.name+'; drag to move its peak or use arrow keys');
-      const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),graphPath=document.createElementNS(ns,'path');
-      svg.setAttribute('viewBox','0 0 100 46');svg.setAttribute('preserveAspectRatio','none');
-      graphPath.setAttribute('fill','none');graphPath.setAttribute('stroke','currentColor');graphPath.setAttribute('stroke-width','2');
-      svg.append(graphPath);graph.append(svg);speedLane.append(graph);
-      Object.assign(track,{graph,graphPath,speedText});
-      dragTrack(graph,speedLane,r,e=>{const b=graph.getBoundingClientRect();r.peak=fit((e.clientX-b.left)/b.width,.05,.95);r.ease=fit((.56-(e.clientY-b.top)/b.height)*2.1,0,1);});
-      graph.onkeydown=e=>{
-        if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
-        e.preventDefault();
-        if(e.key==='ArrowLeft'||e.key==='ArrowRight')r.peak=fit(r.peak+(e.key==='ArrowRight'?.05:-.05),.05,.95);
-        else r.ease=fit(r.ease+(e.key==='ArrowUp'?.05:-.05),0,1);
-        markDirty();syncTracks();
-      };
+    return track;
+  };
+  const makeRigRow=(label,expanded,toggle,selectRow)=>{
+    const controls=document.createElement('div');controls.className='track-title';
+    const disclosure=button(expanded?'⌄':'›',()=>{toggle();renderTracks();});
+    disclosure.setAttribute('aria-expanded',expanded);
+    disclosure.setAttribute('aria-label',label+' controls');
+    controls.append(disclosure,button(label,selectRow));
+    return makeRow(controls);
+  };
+  const makeSubrow=(title,extra='')=>{
+    const label=heading(title,'span');label.className='speed-title';
+    return makeRow(label,extra);
+  };
+  const cameras=rigs.filter(r=>r.type==='camera').sort((a,b)=>a.shot-b.shot);
+  if(cameras.length){
+    const cameraLane=makeRigRow('Camera',cameraTrackOpen,()=>{cameraTrackOpen=!cameraTrackOpen;},()=>{
+      selectTrack(cameras.find(r=>r.shot===shot())??cameras[0]);
+    });
+    const cameraTracks=cameras.map(r=>makeSegment(r,cameraLane));
+    if(cameraTrackOpen){
+      const lensLane=makeSubrow('Lens');
+      for(const r of cameras){
+        const lens=button(r.endFov===null?'Fixed lens':'Zoom',()=>{
+          panelStates.set('Camera Path/Settings',true);selectTrack(r);
+        });
+        lens.className='track-shot';
+        lens.setAttribute('aria-label',lens.textContent+' for Shot '+(r.shot+1));
+        lens.style.left=(shotOrigin(r)/8*100)+'%';lens.style.width=(shotLength(r)/8*100)+'%';
+        lensLane.append(lens);
+      }
+      const speedLane=makeSubrow('Speed (m/s)','speed-row');
+      for(const track of cameraTracks)makeSpeedEditor(track,speedLane);
     }
   }
-  if(rigs.some(r=>r.type==='camera')){
-    const lensLane=makeRow(heading('Lens','span'));lensLane.style.setProperty('--rig-color','#62dcf1');
-    for(const r of rigs.filter(r=>r.type==='camera')){
-      const lens=button(r.endFov===null?'Fixed lens':'Zoom',()=>{
-        if(shot()!==r.shot)seek(shotOrigin(r));
-        panelStates.set('Camera Path/Settings',true);select(r);
-      });
-      lens.className='track-shot';lens.style.left=(shotOrigin(r)/8*100)+'%';lens.style.width=(shotLength(r)/8*100)+'%';
-      lensLane.append(lens);
-    }
+  for(const r of rigs.filter(r=>r.type==='light')){
+    const expanded=openTracks.has(r);
+    const lightLane=makeRigRow(r.name+' Path',expanded,()=>{
+      if(expanded)openTracks.delete(r);else openTracks.add(r);
+    },()=>selectTrack(r));
+    const track=makeSegment(r,lightLane);
+    if(expanded)makeSpeedEditor(track,makeSubrow('Speed (m/s)','speed-row'));
   }
   for(const lane of area.querySelectorAll('.track-lane')){
     const needle=document.createElement('span');needle.className='track-playhead';lane.append(needle);
@@ -648,7 +777,7 @@ function updateTimelinePlayhead(){
 }
 function updateStoryboardSelection(){
   const caption=$('storyboard-preview-title');
-  if(caption)caption.textContent='Camera preview · Shot '+(shot()+1);
+  if(caption)caption.textContent='Render Preview · Shot '+(shot()+1);
   for(const control of document.querySelectorAll('[data-storyboard-shot]')){
     control.setAttribute('aria-pressed',String(Number(control.dataset.storyboardShot)===shot()));
   }
@@ -659,7 +788,7 @@ function renderAlt(){
   el.replaceChildren(heading('Storyboard'));
   const layout=document.createElement('div');layout.className='storyboard-layout';el.append(layout);
   const list=document.createElement('div');list.className='shot-list';layout.append(list);
-  const screen=section('Camera preview','Storyboard/Preview');screen.className='storyboard-preview';
+  const screen=section('Render Preview','Storyboard/Preview');screen.className='storyboard-preview';
   screen.querySelector('summary').id='storyboard-preview-title';
   screen.append(preview.domElement);layout.append(screen);
   for(const [index,[title,start]] of [['Shot 1 · Bus stop',0],['Shot 2 · Reverse angle',6]].entries()){
@@ -728,7 +857,7 @@ function renderAssets(el){
     finally{upload.disabled=false;}
   });
 }
-function saveProject(){try{localStorage.setItem('storyboard-app-v1',JSON.stringify({sky,rigs:rigs.map(r=>({name:r.name,type:r.type,shot:r.shot,shape:r.shape,points:r.points.map(p=>p.toArray()),fov:r.fov,endFov:r.endFov,power:r.power,hue:r.hue,soft:r.soft,travel:r.travel,target:r.target,focus:r.focus,rotation:r.rotation,start:r.start,ease:r.ease,peak:r.peak,angle:r.angle,decay:r.decay})),objects:sceneAssets.map(o=>({name:o.name,deleted:!o.parent,position:o.position.toArray(),rotation:o.rotation.toArray(),scale:o.scale.toArray()}))}));dirty=false;showSave();$('status').textContent='Saved in this browser';}catch{$('status').textContent='Browser storage is unavailable';}}
+function saveProject(){try{localStorage.setItem('storyboard-app-v1',JSON.stringify({sky,rigs:rigs.map(r=>({name:r.name,type:r.type,shot:r.shot,shape:r.shape,points:r.points.map(p=>p.toArray()),fov:r.fov,endFov:r.endFov,power:r.power,hue:r.hue,soft:r.soft,travel:r.travel,target:r.target,focus:r.focus,rotation:r.rotation,start:r.start,ease:r.ease,peak:r.peak,speedProfile:r.speedProfile,angle:r.angle,decay:r.decay})),objects:sceneAssets.map(o=>({name:o.name,deleted:!o.parent,position:o.position.toArray(),rotation:o.rotation.toArray(),scale:o.scale.toArray()}))}));dirty=false;showSave();$('status').textContent='Saved in this browser';}catch{$('status').textContent='Browser storage is unavailable';}}
 try{const data=JSON.parse(localStorage.getItem('storyboard-app-v1'));if(data?.sky)Object.assign(sky,data.sky);if(data?.rigs){for(const r of [...rigs])removeRig(r);for(const d of data.rigs){if(d.type==='camera'&&rigs.some(r=>r.type==='camera'&&r.shot===d.shot))continue;const {points,...attrs}=d;rigs.push(Object.assign(rig(d.name,d.type==='light'?0xffba55:0x61dcf5,points,d.type),attrs));}selected=rigs.find(r=>r.type==='light')??rigs[0]??{kind:'object',object:bench};serial=rigs.length+1;data.objects?.forEach((d,i)=>{if(d.name&&sceneAssets[i])sceneAssets[i].name=d.name;if(d.deleted)sceneAssets[i]?.removeFromParent();sceneAssets[i]?.position.fromArray(d.position);sceneAssets[i]?.rotation.fromArray(d.rotation);sceneAssets[i]?.scale.fromArray(d.scale);});}}catch{}
 const ray=new T.Raycaster();ray.layers.enable(1);const pointer=new T.Vector2();
 function cast(e){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(pointer,view);}
@@ -780,8 +909,7 @@ renderer.domElement.addEventListener('pointerdown',()=>renderer.domElement.focus
 
 const editor=$('editor');
 for(const [divider,panel,property,axis,min,limit] of [
-  ['inspector-divider','inspector-panel','--inspector-width','x',200,()=>editor.clientWidth*.34],
-  ['preview-divider','preview-panel','--preview-width','x',215,()=>editor.clientWidth*.42],
+  ['inspector-divider','inspector-panel','--inspector-width','x',235,()=>editor.clientWidth*.46],
   ['timeline-divider','timeline','--timeline-height','y',135,()=>editor.clientHeight-305]
 ]){
   const handle=$(divider), target=$(panel), horizontal=axis==='x';
@@ -818,7 +946,6 @@ for(const [divider,panel,property,axis,min,limit] of [
 }
 
 const tracks=$('tracks'), trackContent=$('track-content'), zoomDial=$('timeline-zoom');
-let timelineZoom=100;
 function timelineLane(){
   return trackContent.querySelector('.track-lane');
 }
@@ -834,32 +961,15 @@ function setTimelineZoom(value){
   const oldLane=timelineLane();
   const fraction=time/8;
   const oldPosition=fraction*(oldLane?.offsetWidth??0)-tracks.scrollLeft;
-  timelineZoom=T.MathUtils.clamp(Math.round(value/25)*25,100,800);
-  trackContent.style.setProperty('--timeline-zoom',timelineZoom/100);
-  zoomDial.style.setProperty('--dial-angle',(-135+(timelineZoom-100)/700*270)+'deg');
-  zoomDial.setAttribute('aria-valuenow',timelineZoom);
-  zoomDial.setAttribute('aria-valuetext',timelineZoom+'%');
-  $('zoom-value').value=timelineZoom+'%';
+  trackContent.style.setProperty('--timeline-zoom',value/100);
+  zoomDial.setAttribute('aria-valuetext',value+'%');
+  $('zoom-value').value=value+'%';
   if(oldLane){
     tracks.scrollLeft=fraction*oldLane.offsetWidth-oldPosition;
     revealPlayhead();
   }
 }
-let zoomDrag;
-zoomDial.onpointerdown=e=>{
-  if(e.button!==0)return;
-  zoomDial.setPointerCapture(e.pointerId);
-  zoomDrag={x:e.clientX,y:e.clientY,value:timelineZoom};
-};
-zoomDial.onpointermove=e=>{
-  if(zoomDial.hasPointerCapture(e.pointerId))setTimelineZoom(zoomDrag.value+(e.clientX-zoomDrag.x+zoomDrag.y-e.clientY)*5);
-};
-zoomDial.onkeydown=e=>{
-  const changes={ArrowLeft:-25,ArrowDown:-25,ArrowRight:25,ArrowUp:25,PageDown:-100,PageUp:100};
-  if(!(e.key in changes)&&!['Home','End'].includes(e.key))return;
-  e.preventDefault();
-  setTimelineZoom(e.key==='Home'?100:e.key==='End'?800:timelineZoom+changes[e.key]);
-};
+zoomDial.oninput=()=>setTimelineZoom(+zoomDial.value);
 setTimelineZoom(100);
 
 function seek(t){
@@ -924,8 +1034,11 @@ const activeRigs=rigs.filter(r=>r.shot===i);
 for(const r of rigs){const active=activeRigs.includes(r);if(r.lamp)r.lamp.visible=active;const focused=rigSelection();r.root.visible=active;r.line.visible=active&&(!isolated||r===focused);if(!active)continue;
 const key=r.shape+':'+r.points.map(p=>p.toArray().join(',')).join(';');let cached=lastLines.get(r);
 if(cached?.key!==key){const c=path(r);r.line.geometry.dispose();r.line.geometry=new T.BufferGeometry().setFromPoints(c.getPoints(60));cached={key,c};lastLines.set(r,cached);}
-const fraction=T.MathUtils.clamp((local-r.start)/travelTime(r),0,1);
-r.root.position.copy(cached.c.getPointAt(pathFraction(fraction,r.ease,r.peak)));r.root.lookAt(focusFor(r));
+const duration=travelTime(r);
+const fraction=duration>0?T.MathUtils.clamp((local-r.start)/duration,0,1):Number(local>=r.start);
+const length=cached.c.getLength();
+const progress=r.speedProfile&&length>0?Math.min(1,curveDistance(r.speedProfile.points,fraction)*duration/length):pathFraction(fraction,r.ease,r.peak);
+r.root.position.copy(cached.c.getPointAt(progress));r.root.lookAt(focusFor(r));
 rotationOffset.setFromEuler(new T.Euler(...r.rotation.map(T.MathUtils.degToRad),'YXZ'));r.root.quaternion.multiply(rotationOffset);
 if(r.lamp){r.lamp.position.copy(r.root.position);r.lamp.target.position.copy(forward).applyQuaternion(r.root.quaternion).multiplyScalar(8).add(r.root.position);r.lamp.intensity=r.power;r.lamp.color.set(r.hue);r.lamp.penumbra=r.soft;r.lamp.angle=T.MathUtils.degToRad(r.angle);r.lamp.decay=r.decay;
 r.beam.visible=r===focused&&r.power>0;const radius=Math.tan(r.lamp.angle)*3;r.beam.scale.set(radius,3,radius);r.beam.material.color.set(r.hue);
