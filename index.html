@@ -241,7 +241,7 @@ const inspector=$('inspector');inspector.replaceChildren();
 const group=section(tab==='Layers'?'Scene elements':tab);group.className='group';inspector.append(group);
 const r=rigSelection();
 if(tab==='Layers'){
-group.append(...sceneAssets.filter(o=>o.parent).map(o=>entityButton(o,()=>select({kind:'object',object:o}))));
+group.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object).map(o=>entityButton(o,()=>select({kind:'object',object:o}))));
 if(selected?.object){
 const r=selected;const s=entitySection(r.object,'Layers');group.append(s);
 for(const key of ['x','y','z'])s.append(number('Position '+key.toUpperCase(),r.object.position[key],n=>r.object.position[key]=n));
@@ -249,7 +249,7 @@ for(const key of ['x','y','z'])s.append(number('Scale '+key.toUpperCase(),r.obje
 s.append(button('Move',()=>gizmo.setMode('translate')),button('Rotate',()=>gizmo.setMode('rotate')),button('Resize',()=>gizmo.setMode('scale')),button('Delete',deleteSelection));
 }
 }else{
-group.append(...rigs.filter(q=>q.type===(tab==='Lighting'?'light':'camera')&&q.shot===shot()).map(q=>entityButton(q,()=>select(q))));
+group.append(...rigs.filter(q=>q!==r&&q.type===(tab==='Lighting'?'light':'camera')&&q.shot===shot()).map(q=>entityButton(q,()=>select(q))));
 if(tab==='Lighting'||!rigs.some(q=>q.type==='camera'&&q.shot===shot()))group.append(button(tab==='Lighting'?'+ New light':'+ New camera',()=>{
   cancelDraft();resetRig=null;creatingRig=true;renderUI();$('hint').textContent='Choose a drawing tool for the new path · Escape cancels';
 }));
