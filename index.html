@@ -11,10 +11,14 @@
 .group>summary{color:var(--mint);font-weight:700}.reference-image{display:block;max-width:100%;max-height:360px;object-fit:contain;margin:.6rem 0}
 .asset-workspace{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr) minmax(250px,330px);align-items:start}
 @media(max-width:700px){.asset-workspace{grid-template-columns:1fr}}
+.storyboard-layout{display:grid;grid-template-columns:minmax(145px,240px) minmax(0,1fr);gap:1rem;align-items:start}
+.shot-list{display:grid;gap:.55rem}.shot-list button{display:block;width:100%;text-align:left}.shot-list img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:4px;margin-bottom:.4rem}
+.storyboard-preview{margin:0;width:min(100%,94vh)}
+@media(max-width:700px){.storyboard-layout{grid-template-columns:1fr}.shot-list{grid-template-columns:repeat(2,minmax(0,1fr))}.storyboard-preview{grid-row:1}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.179.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.179.1/examples/jsm/"}}</script></head>
 <body><header><strong>Storyboard APP</strong><span class="muted">Bus Stop</span><nav id="nav"></nav><span class="status" id="status"></span></header>
-<main id="editor"><section class="stage" id="stage"><div class="toolbar" id="tools"></div><div class="hint" id="hint"></div></section><aside><details open><summary>Camera preview</summary><canvas id="preview"></canvas></details><div id="inspector"></div></aside></main>
+<main id="editor"><section class="stage" id="stage"><div class="toolbar" id="tools"></div><div class="hint" id="hint"></div></section><aside><details id="editor-preview" open><summary>Camera preview</summary><canvas id="preview"></canvas></details><div id="inspector"></div></aside></main>
 <section class="alt" id="alt"></section>
 <footer><details open><summary>Timeline</summary><div class="transport"><button id="play">▶ Play</button><output id="clock"></output><input id="scrub" aria-label="Playhead" type="range" min="0" max="8" step=".01" value="0"></div><div class="tracks" id="tracks"></div></details></footer>
 <script type="module">
@@ -231,7 +235,8 @@ function focusSelection(){
 }
 const sceneAssets=[shelter,bench,girl,purse];
 function renderUI(){
-const tabs=['Lighting','Camera Path','Layers','Storyboard','Shots','Assets'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
+const tabs=['Lighting','Camera Path','Layers','Storyboard','Assets'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
+if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').append(preview.domElement);
 const editing=tabs.indexOf(tab)<3;$('editor').style.display=editing?'grid':'none';$('alt').style.display=editing?'none':'block';
 if(editing){const tools=$('tools');tools.replaceChildren(
 ...(tab!=='Layers'?[button(tab==='Lighting'?'Reset light path':'Reset camera path',resetPath),...(resetRig||creatingRig?['Pen','Line','Ellipse','Rectangle'].map(shape=>button(shape,()=>startPath(shape))):[])]:[]),
@@ -286,9 +291,28 @@ const save=button('Save',saveProject);save.id='save';save.className='primary';gr
 renderTracks();showSave();}
 function renderTracks(){const area=$('tracks');area.replaceChildren();const add=(label,a,b)=>area.append(heading(label,'span'),a,b);add('Shots',button('Shot 1 · 0–6 s',()=>seek(0)),button('Shot 2 · 6–8 s',()=>seek(6)));
 for(const type of ['camera','light']){const tracks=[0,1].map(i=>{const group=rigs.filter(q=>q.type===type&&q.shot===i);const cell=document.createElement('div');for(const r of group){const b=entityButton(r,()=>{seek(i?6:0);select(r);});b.className='bar '+type;cell.append(b);}return cell;});add(type==='camera'?'Camera Path':'Light Path',...tracks);}}
-function renderAlt(){const el=$('alt');el.replaceChildren(heading(tab));const grid=document.createElement('div');grid.className='grid';el.append(grid);
-if(tab==='Assets'){renderAssets(el);return;}
-for(const [title,t] of (tab==='Shots'?[['Shot 1 · Bus stop',0],['Shot 2 · Reverse angle',6]]:[['Purse on bench',0],['Purse on lap',4],['Headlights',5],['Reverse angle',6]])){const b=button(title,()=>{seek(t);activeTab('Camera Path');});b.prepend(thumbnail(t));grid.append(b);}}
+function updateStoryboardSelection(){
+  const caption=$('storyboard-preview-title');
+  if(caption)caption.textContent='Camera preview · Shot '+(shot()+1);
+  for(const control of document.querySelectorAll('[data-storyboard-shot]')){
+    control.setAttribute('aria-pressed',String(Number(control.dataset.storyboardShot)===shot()));
+  }
+}
+function renderAlt(){
+  const el=$('alt');
+  if(tab==='Assets'){renderAssets(el);return;}
+  el.replaceChildren(heading('Storyboard'));
+  const layout=document.createElement('div');layout.className='storyboard-layout';el.append(layout);
+  const list=document.createElement('div');list.className='shot-list';layout.append(list);
+  const screen=section('Camera preview','Storyboard/Preview');screen.className='storyboard-preview';
+  screen.querySelector('summary').id='storyboard-preview-title';
+  screen.append(preview.domElement);layout.append(screen);
+  for(const [index,[title,start]] of [['Shot 1 · Bus stop',0],['Shot 2 · Reverse angle',6]].entries()){
+    const control=button(title,()=>seek(start));control.dataset.storyboardShot=index;
+    control.prepend(thumbnail(start));list.append(control);
+  }
+  updateStoryboardSelection();
+}
 let assetSelection=null;
 let referenceUrl=null;
 let referenceDatabase;
@@ -386,7 +410,7 @@ if(e.key==='Enter'&&selected&&!e.repeat&&!e.target.closest('input,textarea,selec
 renderer.domElement.tabIndex=0;
 renderer.domElement.addEventListener('pointerdown',()=>renderer.domElement.focus({preventScroll:true}));
 
-function seek(t){const old=shot();time=t;$('scrub').value=t;if(old!==shot()){editingFocus=false;cancelDraft();resetRig=null;creatingRig=false;const type=tab==='Lighting'?'light':'camera';selected=rigs.find(r=>r.shot===shot()&&r.type===type)??rigs.find(r=>r.shot===shot())??selected;renderUI();}}
+function seek(t){const old=shot();time=t;$('scrub').value=t;if(old!==shot()){editingFocus=false;cancelDraft();resetRig=null;creatingRig=false;const type=tab==='Lighting'?'light':'camera';selected=rigs.find(r=>r.shot===shot()&&r.type===type)??rigs.find(r=>r.shot===shot())??selected;if(tab==='Storyboard')updateStoryboardSelection();else renderUI();}}
 $('scrub').oninput=e=>seek(+e.target.value);$('play').onclick=()=>{playing=!playing;if(playing&&time>=8)seek(0);$('play').textContent=playing?'❚❚ Pause':'▶ Play';};
 const size=new ResizeObserver(()=>{if(stage.clientWidth&&stage.clientHeight){renderer.setSize(stage.clientWidth,stage.clientHeight,false);view.aspect=stage.clientWidth/stage.clientHeight;view.updateProjectionMatrix();}const canvas=$('preview');if(canvas.clientWidth)preview.setSize(canvas.clientWidth,canvas.clientWidth*9/16,false);});size.observe(stage);size.observe($('preview'));
 let lastLines=new WeakMap();
@@ -456,7 +480,8 @@ if(owner){
   }
 }
 orbit.update();
-if(stage.clientWidth){cleanPreview();drawStage();}
+if(preview.domElement.clientWidth&&preview.domElement.clientHeight)cleanPreview();
+if(stage.clientWidth)drawStage();
 }
 renderUI();requestAnimationFrame(frame);
 </script></body></html>
