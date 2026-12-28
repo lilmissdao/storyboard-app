@@ -83,7 +83,16 @@ function rigSelection(){return selected?.kind==='node'?selected.rig:selected?.ki
 function activeTab(t){editingFocus=false;if(t!=='Assets'&&referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;tab=t;
 if(t==='Lighting'||t==='Camera Path'){const type=t==='Lighting'?'light':'camera';const current=rigSelection();if(current?.type!==type||current.shot!==shot())selected=rigs.find(r=>r.type===type&&r.shot===shot())??null;}
 renderUI();}
-function select(item){editingFocus=false;selected=item;if(item){const r=item.kind==='node'?item.rig:item;if(r.kind==='rig')tab=r.type==='camera'?'Camera Path':'Lighting';else tab='Layers';}renderUI();}
+function select(item){
+  editingFocus=false;selected=item;
+  if(item?.object){
+    cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;
+    panelStates.set('Scene Objects',true);
+  }
+  const r=rigSelection();
+  if(r)tab=r.type==='camera'?'Camera Path':'Lighting';
+  renderUI();
+}
 function removeRig(r){rigs=rigs.filter(q=>q!==r);guides.remove(r.root,r.line);r.line.geometry.dispose();r.line.material.dispose();if(r.lamp){scene.remove(r.lamp,r.lamp.target);r.lamp.dispose();}}
 function deleteSelection(){
 if(!selected)return;
@@ -235,25 +244,27 @@ function focusSelection(){
 }
 const sceneAssets=[shelter,bench,girl,purse];
 function renderUI(){
-const tabs=['Lighting','Camera Path','Layers','Storyboard','Assets'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
+const tabs=['Lighting','Camera Path','Storyboard','Assets'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
 if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').append(preview.domElement);
-const editing=tabs.indexOf(tab)<3;$('editor').style.display=editing?'grid':'none';$('alt').style.display=editing?'none':'block';
+const editing=tab==='Lighting'||tab==='Camera Path';$('editor').style.display=editing?'grid':'none';$('alt').style.display=editing?'none':'block';
 if(editing){const tools=$('tools');tools.replaceChildren(
-...(tab!=='Layers'?[button(tab==='Lighting'?'Reset light path':'Reset camera path',resetPath),...(resetRig||creatingRig?['Pen','Line','Ellipse','Rectangle'].map(shape=>button(shape,()=>startPath(shape))):[])]:[]),
+button(tab==='Lighting'?'Reset light path':'Reset camera path',resetPath),
+...(resetRig||creatingRig?['Pen','Line','Ellipse','Rectangle'].map(shape=>button(shape,()=>startPath(shape))):[]),
 button('Reset view',()=>{editingFocus=false;orbit.reset();handleSelection();$('hint').textContent='Default workspace view restored';}),
 button(rigSelection()?'Focus aim point':'Focus selection',focusSelection),button(isolated?'Exit isolation':'Isolate',()=>{isolated=!isolated;renderUI();}));$('hint').textContent='Drag to orbit · Scroll to zoom · Enter deletes selection';
 const inspector=$('inspector');inspector.replaceChildren();
-const group=section(tab==='Layers'?'Scene elements':tab);group.className='group';inspector.append(group);
-const r=rigSelection();
-if(tab==='Layers'){
-group.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object).map(o=>entityButton(o,()=>select({kind:'object',object:o}))));
+const objectList=section('Scene Objects','Scene Objects',false);
+inspector.append(objectList);
+objectList.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object).map(o=>entityButton(o,()=>select({kind:'object',object:o}))));
 if(selected?.object){
-const r=selected;const s=entitySection(r.object,'Layers');group.append(s);
-for(const key of ['x','y','z'])s.append(number('Position '+key.toUpperCase(),r.object.position[key],n=>r.object.position[key]=n));
-for(const key of ['x','y','z'])s.append(number('Scale '+key.toUpperCase(),r.object.scale[key],n=>r.object.scale[key]=n,.01,{min:.05}));
-s.append(button('Move',()=>gizmo.setMode('translate')),button('Rotate',()=>gizmo.setMode('rotate')),button('Resize',()=>gizmo.setMode('scale')),button('Delete',deleteSelection));
+  const object=selected.object;
+  const properties=entitySection(object,'Scene Objects');properties.className='group';objectList.append(properties);
+  for(const key of ['x','y','z'])properties.append(number('Position '+key.toUpperCase(),object.position[key],n=>object.position[key]=n));
+  for(const key of ['x','y','z'])properties.append(number('Scale '+key.toUpperCase(),object.scale[key],n=>object.scale[key]=n,.01,{min:.05}));
+  properties.append(button('Move',()=>gizmo.setMode('translate')),button('Rotate',()=>gizmo.setMode('rotate')),button('Resize',()=>gizmo.setMode('scale')),button('Delete',deleteSelection));
 }
-}else{
+const group=section(tab);group.className='group';inspector.append(group);
+const r=rigSelection();
 group.append(...rigs.filter(q=>q!==r&&q.type===(tab==='Lighting'?'light':'camera')&&q.shot===shot()).map(q=>entityButton(q,()=>select(q))));
 if(tab==='Lighting'||!rigs.some(q=>q.type==='camera'&&q.shot===shot()))group.append(button(tab==='Lighting'?'+ New light':'+ New camera',()=>{
   cancelDraft();resetRig=null;creatingRig=true;renderUI();$('hint').textContent='Choose a drawing tool for the new path · Escape cancels';
@@ -285,8 +296,8 @@ entity.append(options);
 if(r.type==='light')entity.append(button('Duplicate',()=>{const copy=rig(r.name+' (duplicated)',r.color,r.points.map(p=>p.toArray()),r.type);Object.assign(copy,{shot:r.shot,shape:r.shape,travel:r.travel,power:r.power,hue:r.hue,soft:r.soft,focus:[...r.focus],target:r.target,rotation:[...r.rotation]});rigs.push(copy);dirty=true;select(copy);}));
 entity.append(button('Delete',()=>{selected=r;deleteSelection();}));
 
-}}
-const save=button('Save',saveProject);save.id='save';save.className='primary';group.append(save);handleSelection();
+}
+const save=button('Save',saveProject);save.id='save';save.className='primary';inspector.append(save);handleSelection();
 }else renderAlt();
 renderTracks();showSave();}
 function renderTracks(){const area=$('tracks');area.replaceChildren();const add=(label,a,b)=>area.append(heading(label,'span'),a,b);add('Shots',button('Shot 1 · 0–6 s',()=>seek(0)),button('Shot 2 · 6–8 s',()=>seek(6)));
@@ -410,7 +421,7 @@ if(e.key==='Enter'&&selected&&!e.repeat&&!e.target.closest('input,textarea,selec
 renderer.domElement.tabIndex=0;
 renderer.domElement.addEventListener('pointerdown',()=>renderer.domElement.focus({preventScroll:true}));
 
-function seek(t){const old=shot();time=t;$('scrub').value=t;if(old!==shot()){editingFocus=false;cancelDraft();resetRig=null;creatingRig=false;const type=tab==='Lighting'?'light':'camera';selected=rigs.find(r=>r.shot===shot()&&r.type===type)??rigs.find(r=>r.shot===shot())??selected;if(tab==='Storyboard')updateStoryboardSelection();else renderUI();}}
+function seek(t){const old=shot();time=t;$('scrub').value=t;if(old!==shot()){editingFocus=false;cancelDraft();resetRig=null;creatingRig=false;const type=tab==='Lighting'?'light':'camera';if(!selected?.object)selected=rigs.find(r=>r.shot===shot()&&r.type===type)??rigs.find(r=>r.shot===shot())??null;if(tab==='Storyboard')updateStoryboardSelection();else renderUI();}}
 $('scrub').oninput=e=>seek(+e.target.value);$('play').onclick=()=>{playing=!playing;if(playing&&time>=8)seek(0);$('play').textContent=playing?'❚❚ Pause':'▶ Play';};
 const size=new ResizeObserver(()=>{if(stage.clientWidth&&stage.clientHeight){renderer.setSize(stage.clientWidth,stage.clientHeight,false);view.aspect=stage.clientWidth/stage.clientHeight;view.updateProjectionMatrix();}const canvas=$('preview');if(canvas.clientWidth)preview.setSize(canvas.clientWidth,canvas.clientWidth*9/16,false);});size.observe(stage);size.observe($('preview'));
 let lastLines=new WeakMap();
