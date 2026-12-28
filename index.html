@@ -27,7 +27,7 @@ aside{padding:4px;border:0;background:var(--bg)}.toolbar{top:7px;left:7px;right:
 #inspector .rig-panel{border-color:var(--rig-color);padding:4px}
 #inspector .rig-panel>summary{color:var(--rig-color)}
 .rig-panel details{margin:4px 0;padding:5px 6px}.inspector-actions{display:flex;gap:5px;margin:5px 0}
-.inspector-actions button{font-size:12px}#save{width:100%;margin-top:6px}
+.inspector-actions button{font-size:12px}
 .stage-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}.stage-tag{position:absolute;translate:-50% -115%;color:var(--rig-color);background:#0b1018e8;border:1px solid currentColor;border-radius:4px;padding:2px 5px;white-space:nowrap;font-size:11px}
 footer{padding:0 6px}footer>details{border:0;padding:4px 0;margin:0}footer>details>summary{font-size:11px;color:#aebdcc;padding:0 0 4px 5px}
 .transport{gap:8px;padding:0 5px}.transport button{font-size:12px}
@@ -87,13 +87,40 @@ header{flex:none}
   #timeline{order:1;height:230px;border-top:1px solid var(--line)}
   #inspector-panel{order:2;border-top:1px solid var(--line)}
 }
+
+.project-current{display:flex;align-items:center;gap:9px;padding:4px 9px;border:1px solid #3c625e;border-radius:6px;background:#122b2d}
+.project-current span{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:#a4c9c3}
+.project-current strong{max-width:24ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mint)}
+.project-actions{display:flex;gap:5px}
+#projects-dialog{width:min(440px,calc(100% - 24px));border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);padding:16px}
+#projects-dialog::backdrop{background:#0009}#projects-list{display:grid;gap:4px;max-height:200px;overflow:auto}
+#projects-dialog form{margin:12px 0}#projects-dialog input{min-width:0;flex:1}#project-feedback{min-height:1em;color:var(--mint)}
+.build-catalog{border:1px solid var(--line);padding:8px;background:#111a26;border-radius:6px;margin-bottom:8px}
+.build-catalog h2{margin:0 0 8px}.build-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:5px}
+.build-items button{padding:.35rem;font-size:12px}.build-catalog label{justify-content:flex-start;font-size:12px}
+.stage.is-placing canvas{cursor:crosshair}
+.track-row{position:relative;min-height:var(--row-height,var(--row-default,26px))}
+.speed-row{--row-default:78px}
+.track-ruler{height:auto}.track-ruler span{top:50%;translate:-50% -50%}
+.track-ruler span:first-child{translate:0 -50%}.track-ruler span:last-child{translate:-100% -50%}
+.row-resize{position:absolute;inset:auto 0 0;height:5px;z-index:4;touch-action:none;cursor:row-resize}
+.row-resize:hover,.row-resize:focus-visible,.row-resize[data-dragging]{background:var(--mint);outline:none}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.179.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.179.1/examples/jsm/"}}</script></head>
-<body><header><strong><span class="brand-icon" aria-hidden="true">▱</span>Storyboard APP</strong><span class="muted">Bus Stop</span><nav id="nav"></nav><span class="status" id="status"></span></header>
+<body><header><strong><span class="brand-icon" aria-hidden="true">▱</span>Storyboard APP</strong><div class="project-current"><span>Project</span><strong id="project-title">Bus Stop</strong></div>
+<div class="project-actions"><button id="projects-button">Projects</button><button id="save-current" class="primary">Save current</button></div><nav id="nav"></nav><span class="status" id="status"></span></header>
+<dialog id="projects-dialog" aria-labelledby="projects-title">
+  <div class="row"><h2 id="projects-title">Projects</h2><button id="close-projects" aria-label="Close projects">Close</button></div>
+  <form id="rename-project" class="row"><input id="project-name" aria-label="Current project name" required maxlength="60"><button>Rename</button></form>
+  <div id="projects-list" aria-label="Saved projects"></div>
+  <form id="new-project" class="row"><input id="new-project-name" aria-label="New project name" placeholder="New project name" required maxlength="60"><button class="primary">Create new</button></form>
+  <div id="project-feedback" role="status"></div>
+</dialog>
 <main id="editor">
   <section class="stage" id="stage"><div class="toolbar" id="tools"></div><div class="stage-labels" id="stage-labels" aria-hidden="true"></div><div class="hint" id="hint"></div></section>
   <div class="splitter" id="inspector-divider" role="separator" tabindex="0" aria-label="Resize inspector" aria-controls="inspector-panel" aria-orientation="vertical"></div>
   <aside id="inspector-panel" aria-label="Inspector">
+    <div id="build-tools" hidden></div>
     <details id="editor-preview" open><summary>Render Preview</summary><canvas id="preview"></canvas></details>
     <div id="inspector"></div>
   </aside>
@@ -169,6 +196,7 @@ const curb=box(objects,'Curb',[17,.14,.2],[0,.01,2.3],0x9d9b96);
 box(objects,'Road',[35,.08,9],[0,-.026,6.9],0x333f49);
 for(let x=-14;x<15;x+=3)box(objects,'Road marking',[1.8,.012,.07],[x,.022,5.1],0xd3c8a8);
 const grid=new T.GridHelper(34,34,0x8998a8,0x697583);grid.material.transparent=true;grid.material.opacity=.14;grid.position.y=.004;grid.layers.set(1);scene.add(grid);
+const sampleSet=objects.children.filter(o=>o!==floor);
 const shelter=new T.Group();shelter.name='Bus Shelter';objects.add(shelter);
 box(shelter,'Roof',[5,.23,2.4],[0,2.7,-.3],0x243647);
 for(const x of [-2.25,2.25])for(const z of [-1.32,.7])box(shelter,'Post',[.13,2.6,.13],[x,1.3,z],0x303844);
@@ -187,6 +215,7 @@ const handle=new T.Mesh(new T.TorusGeometry(.105,.018,10,28),makeMaterial(0x8c57
 const hemi=new T.HemisphereLight(0xa6caff,0x726257,1.42);scene.add(hemi);
 const sun=new T.DirectionalLight(0xffc28b,2.1);sun.position.set(-5,5,3);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-8;sun.shadow.camera.right=8;sun.shadow.camera.top=8;sun.shadow.camera.bottom=-8;sun.shadow.bias=-.001;scene.add(sun);
 const sky={enabled:true,angle:125,elevation:34,hue:38,intensity:1.5,softness:.6};
+const defaultSky={...sky};
 const skyPresets=new Map();
 try{for(const [name,preset] of JSON.parse(localStorage.getItem('storyboard-sky-presets')??'[]'))skyPresets.set(name,preset);}catch{}
 let currentSkyPreset='';
@@ -221,7 +250,7 @@ const beam=type==='light'?new T.Mesh(new T.ConeGeometry(1,1,28,1,true),new T.Mes
 if(beam){beam.position.z=1.7;beam.rotation.x=-Math.PI/2;beam.layers.set(1);root.add(beam);}
 const lamp=type==='light'?new T.SpotLight(0xffbd78,75,22,.52,.58,1.5):null;
 if(lamp){lamp.castShadow=true;lamp.shadow.mapSize.set(1024,1024);lamp.shadow.bias=-.0005;scene.add(lamp,lamp.target);}
-return {kind:'rig',name,color,icon,lens,root,line,lamp,beam,labels,type,points:points.map(p=>v(...p)),anchor:0,shape:'curve',fov:39,endFov:null,power:75,hue:'#ffbd78',soft:.58,target:'Point',focus:[-.35,1.05,0],rotation:[0,0,0],travel:null,start:0,ease:.85,peak:.5,angle:30,decay:1.5};}
+return {kind:'rig',id:T.MathUtils.generateUUID(),name,color,icon,lens,root,line,lamp,beam,labels,type,points:points.map(p=>v(...p)),anchor:0,shape:'curve',fov:39,endFov:null,power:75,hue:'#ffbd78',soft:.58,target:'Point',focus:[-.35,1.05,0],rotation:[0,0,0],travel:null,start:0,ease:.85,peak:.5,angle:30,decay:1.5};}
 let rigs=[rig('Camera 01',0x61dcf5,[[3,1.7,4.6],[1.5,1.53,3.65],[.1,1.48,3.15]],'camera'),rig('Light 02',0xffba55,[[-3,3.6,2],[-.9,3.0,2.65],[2,2.44,1.5]],'light'),rig('Camera 02',0x61dcf5,[[.75,1.5,-3.5],[.92,1.58,-3.53]],'camera')];
 rigs.forEach((r,i)=>r.shot=i===2?1:0);let selected=rigs[1],tab='Lighting',time=0,playing=false,previous=0,dirty=false,isolated=false,draw=null,serial=3,resetRig=null,pickingFocus=false,preferredNodes=5,creatingRig=false,editingFocus=false;
 const anchor=new T.Object3D();scene.add(anchor);let nodes=[];
@@ -236,11 +265,11 @@ function curve(r){return r.shape==='line'?new T.CurvePath():new T.CatmullRomCurv
 function path(r){const c=curve(r);if(r.shape==='line')for(let i=1;i<r.points.length;i++)c.add(new T.LineCurve3(r.points[i-1],r.points[i]));return c;}
 const shot=()=>time>=6?1:0;
 function rigSelection(){return selected?.kind==='node'?selected.rig:selected?.kind==='rig'?selected:null;}
-function activeTab(t){editingFocus=false;rigMoverVisible=false;if(t!=='Assets'&&referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;tab=t;
+function activeTab(t){stopPlacement();if(t==='Build'&&!selected?.object)selected=null;editingFocus=false;rigMoverVisible=false;if(t!=='Assets'&&referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;tab=t;
 if(t==='Lighting'||t==='Camera Path'){const type=t==='Lighting'?'light':'camera';const current=rigSelection();if(current?.type!==type||current.shot!==shot())selected=rigs.find(r=>r.type===type&&r.shot===shot())??null;}
 renderUI();}
 function select(item){
-  editingFocus=false;selected=item;rigMoverVisible=!!rigSelection();
+  stopPlacement();editingFocus=false;selected=item;rigMoverVisible=!!rigSelection();
   if(item?.object){
     cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;
     panelStates.set('Scene Objects',true);
@@ -279,7 +308,7 @@ if(selected.kind==='node'){
 }
 anchor.quaternion.identity();gizmo.setMode('translate');gizmo.attach(anchor);
 }
-function showSave(){$('status').textContent=dirty?'Unsaved changes':'';const b=$('save');if(b)b.hidden=!dirty;}
+function showSave(){$('status').textContent=dirty?'Unsaved changes':'';}
 function addRig(type,points,shape='curve',replaceRig=null){
 const existing=replaceRig??(type==='camera'?rigs.find(r=>r.type==='camera'&&r.shot===shot()):null);
 if(existing){existing.points=points.map(p=>v(...p));existing.shape=shape;existing.anchor=0;dirty=true;select(existing);return;}
@@ -403,27 +432,107 @@ function focusSelection(){
     view.position.add(center.clone().sub(orbit.target));orbit.target.copy(center);orbit.update();
   }
 }
-const sceneAssets=[shelter,bench,girl,purse];
+const baseSceneAssets=[shelter,bench,girl,purse];
+const sceneAssets=[...baseSceneAssets];
+const buildItems={
+  Wall:g=>box(g,'Wall',[2,2.5,.15],[0,1.25,0],0xc5b6a0),
+  Floor:g=>box(g,'Floor',[2,.06,2],[0,.015,0],0xa48664),
+  Door:g=>{
+    box(g,'Door',[.94,2.1,.12],[0,1.05,0],0x956b4f);
+    sphere(g,'Knob',[.045,.045,.045],[.33,1,.09],0xeac572);
+  },
+  Window:g=>{
+    box(g,'Frame',[1.2,1.05,.17],[0,1.53,0],0x647486);
+    const pane=box(g,'Glass',[1.04,.89,.04],[0,1.53,.09],0x83bfd7);
+    pane.material.transparent=true;pane.material.opacity=.63;pane.castShadow=false;
+  },
+  Table:g=>{
+    box(g,'Top',[1.35,.12,.74],[0,.76,0],0xa77d55);
+    for(const x of [-.57,.57])for(const z of [-.27,.27])box(g,'Leg',[.09,.7,.09],[x,.35,z],0x634938);
+  },
+  Chair:g=>{
+    box(g,'Seat',[.48,.09,.46],[0,.47,0],0x9b644c);
+    box(g,'Back',[.48,.52,.075],[0,.75,-.19],0x9b644c);
+    for(const x of [-.18,.18])for(const z of [-.17,.17])box(g,'Leg',[.055,.43,.055],[x,.215,z],0x634938);
+  },
+  Box:g=>box(g,'Box',[.85,.85,.85],[0,.425,0],0x95aaab),
+  Sphere:g=>sphere(g,'Sphere',[.48,.48,.48],[0,.48,0],0x94a2ca)
+};
+function makeBuildItem(type,id=T.MathUtils.generateUUID()){
+  const object=new T.Group();object.name=type;
+  Object.assign(object.userData,{buildType:type,assetId:id});
+  buildItems[type](object);
+  return object;
+}
+let placing=null, placementGhost=null, snapToGrid=true;
+function disposeBuildItem(object){
+  object.removeFromParent();
+  object.traverse(mesh=>{
+    if(mesh.isMesh){mesh.geometry.dispose();mesh.material.dispose();}
+  });
+}
+function stopPlacement(){
+  if(placementGhost)disposeBuildItem(placementGhost);
+  placing=null;placementGhost=null;
+  stage.classList.remove('is-placing');
+}
+function beginPlacement(type){
+  stopPlacement();selected=null;placing=type;
+  placementGhost=makeBuildItem(type);
+  placementGhost.traverse(mesh=>{
+    if(!mesh.isMesh)return;
+    mesh.layers.set(1);mesh.material.transparent=true;mesh.material.opacity=.45;
+    mesh.material.depthWrite=false;mesh.castShadow=false;mesh.receiveShadow=false;
+  });
+  placementGhost.visible=false;scene.add(placementGhost);
+  stage.classList.add('is-placing');renderUI();
+}
+function placeBuildItem(position){
+  const item=makeBuildItem(placing);
+  const count=sceneAssets.filter(o=>o.userData.buildType===placing).length;
+  if(count)item.name+=' '+(count+1);
+  item.position.copy(position);objects.add(item);sceneAssets.push(item);
+  dirty=true;select({kind:'object',object:item});
+}
+function renderBuildTools(){
+  const panel=$('build-tools');
+  panel.hidden=tab!=='Build';panel.replaceChildren();
+  if(panel.hidden)return;
+  panel.className='build-catalog';
+  panel.append(heading('Build catalog'));
+  const list=document.createElement('div');list.className='build-items';
+  for(const type of Object.keys(buildItems)){
+    const control=button(type,()=>beginPlacement(type));
+    control.setAttribute('aria-pressed',placing===type);
+    list.append(control);
+  }
+  const snap=heading('Snap to ½ m grid','label');
+  const input=document.createElement('input');input.type='checkbox';input.checked=snapToGrid;
+  input.onchange=()=>{snapToGrid=input.checked;};
+  snap.prepend(input);panel.append(list,snap);
+}
 function renderUI(){
-const tabs=['Lighting','Camera Path','Storyboard','Assets'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
+const tabs=['Build','Lighting','Camera Path','Storyboard','Assets'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
 if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').append(preview.domElement);
-const editing=tab==='Lighting'||tab==='Camera Path';$('editor').classList.toggle('alternate',!editing);
+const editing=tab==='Build'||tab==='Lighting'||tab==='Camera Path';renderBuildTools();$('editor').classList.toggle('alternate',!editing);
 if(editing){const tools=$('tools');tools.replaceChildren(
-button(tab==='Lighting'?'Reset light path':'Reset camera path',resetPath),
+...(tab==='Build'?[]:[button(tab==='Lighting'?'Reset light path':'Reset camera path',resetPath)]),
 ...(resetRig||creatingRig?['Pen','Line','Ellipse','Rectangle'].map(shape=>button(shape,()=>startPath(shape))):[]),
 button('Reset view',()=>{editingFocus=false;orbit.reset();handleSelection();$('hint').textContent='Default workspace view restored';}),
-button(rigSelection()?'Focus aim point':'Focus selection',focusSelection),button(isolated?'Exit isolation':'Isolate',()=>{isolated=!isolated;renderUI();}));$('hint').textContent='Drag to orbit · Scroll to zoom · Enter deletes selection';
+button(rigSelection()?'Focus aim point':'Focus selection',focusSelection),button(isolated?'Exit isolation':'Isolate',()=>{isolated=!isolated;renderUI();}));$('hint').textContent=placing?'Click the ground to place '+placing.toLowerCase()+' · Esc cancels':tab==='Build'?'Choose an item from the Build catalog · Drag to orbit':'Drag to orbit · Scroll to zoom · Enter deletes selection';
 const inspector=$('inspector');inspector.replaceChildren();
-const objectList=section('Scene Objects','Scene Objects',false);
+const objectList=section('Scene Objects','Scene Objects',tab==='Build');
 inspector.append(objectList);
 objectList.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object).map(o=>entityButton(o,()=>select({kind:'object',object:o}))));
 if(selected?.object){
   const object=selected.object;
   const properties=entitySection(object,'Scene Objects');properties.className='group';objectList.append(properties);
   for(const key of ['x','y','z'])properties.append(number('Position '+key.toUpperCase(),object.position[key],n=>object.position[key]=n));
+  if(tab==='Build')properties.append(number('Turn (°)',T.MathUtils.radToDeg(object.rotation.y),n=>object.rotation.y=T.MathUtils.degToRad(n),1));
   for(const key of ['x','y','z'])properties.append(number('Scale '+key.toUpperCase(),object.scale[key],n=>object.scale[key]=n,.01,{min:.05}));
   properties.append(button('Move',()=>gizmo.setMode('translate')),button('Rotate',()=>gizmo.setMode('rotate')),button('Resize',()=>gizmo.setMode('scale')),button('Delete',deleteSelection));
 }
+if(tab!=='Build'){
 const group=section(tab);group.className='group';inspector.append(group);if(tab==='Lighting')group.append(skyInspector());
 const r=rigSelection();
 group.append(...rigs.filter(q=>q!==r&&q.type===(tab==='Lighting'?'light':'camera')&&q.shot===shot()).map(q=>entityButton(q,()=>select(q))));
@@ -468,7 +577,8 @@ if(r.type==='light')actions.append(button('Duplicate',()=>{const copy=rig(r.name
 actions.append(button('Delete',()=>{selected=r;deleteSelection();}));
 
 }
-const save=button('Save',saveProject);save.id='save';save.className='primary';inspector.append(save);handleSelection();
+}
+handleSelection();
 }else renderAlt();
 renderTracks();showSave();}
 function markDirty(){dirty=true;showSave();}
@@ -684,17 +794,50 @@ function dragTrack(element,lane,r,tweak,onClick){
     element.addEventListener('lostpointercapture',finish,{once:true});
   });
 }
+function addRowResize(row,key,label,minimum){
+  const handle=document.createElement('div');
+  handle.className='row-resize';handle.tabIndex=0;
+  handle.setAttribute('role','separator');
+  handle.setAttribute('aria-orientation','horizontal');
+  handle.setAttribute('aria-label','Resize '+label+' row');
+  handle.setAttribute('aria-valuemin',minimum);handle.setAttribute('aria-valuemax',240);
+  handle.title='Drag to resize '+label;
+  const size=(height,edited)=>{
+    const value=T.MathUtils.clamp(Math.round(height),minimum,240);
+    row.style.setProperty('--row-height',value+'px');
+    handle.setAttribute('aria-valuenow',value);
+    if(edited&&rowHeights[key]!==value){rowHeights[key]=value;markDirty();}
+  };
+  size(rowHeights[key]??(row.classList.contains('speed-row')?78:26),false);
+  let start;
+  handle.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary)return;
+    handle.setPointerCapture(e.pointerId);
+    handle.dataset.dragging='';
+    start={y:e.clientY,height:row.offsetHeight};
+  };
+  handle.onpointermove=e=>{
+    if(handle.hasPointerCapture(e.pointerId))size(start.height+e.clientY-start.y,true);
+  };
+  handle.onlostpointercapture=()=>{delete handle.dataset.dragging;};
+  handle.onkeydown=e=>{
+    if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;
+    e.preventDefault();e.stopPropagation();
+    size(e.key==='Home'?minimum:e.key==='End'?240:row.offsetHeight+(e.key==='ArrowDown'?8:-8),true);
+  };
+  row.append(handle);
+}
 function renderTracks(){
   const area=$('track-content');area.replaceChildren();trackBindings=[];
-  const makeRow=(label,extra='')=>{
+  const makeRow=(label,key,title,extra='')=>{
     const row=document.createElement('div');row.className='track-row '+extra;
     const left=document.createElement('div');left.className='track-title';left.append(label);
-    const lane=document.createElement('div');lane.className='track-lane';row.append(left,lane);area.append(row);return lane;
+    const lane=document.createElement('div');lane.className='track-lane';row.append(left,lane);addRowResize(row,key,title,extra==='speed-row'?36:20);area.append(row);return lane;
   };
-  const ruler=makeRow(heading('Time','span'));ruler.classList.add('track-ruler');
+  const ruler=makeRow(heading('Time','span'),'time','Time');ruler.classList.add('track-ruler');
   for(let i=0;i<=8;i++){const text=heading('0:0'+i,'span');text.style.left=(i/8*100)+'%';ruler.append(text);}
   ruler.onclick=e=>{const box=ruler.getBoundingClientRect();seek(T.MathUtils.clamp((e.clientX-box.left)/box.width*8,0,8));};
-  const lane=makeRow(heading('Shots','span'));
+  const lane=makeRow(heading('Shots','span'),'shots','Shots');
   for(const i of [0,1]){
     const chip=button('Shot '+(i+1),()=>seek(i?6:0));chip.className='track-shot';chip.dataset.trackShot=i;
     chip.style.left=i?'75%':'0';chip.style.width=i?'25%':'75%';lane.append(chip);
@@ -725,26 +868,26 @@ function renderTracks(){
     const track={rig:r,segment};trackBindings.push(track);
     return track;
   };
-  const makeRigRow=(label,expanded,toggle,selectRow)=>{
+  const makeRigRow=(label,key,expanded,toggle,selectRow)=>{
     const controls=document.createElement('div');controls.className='track-title';
     const disclosure=button(expanded?'⌄':'›',()=>{toggle();renderTracks();});
     disclosure.setAttribute('aria-expanded',expanded);
     disclosure.setAttribute('aria-label',label+' controls');
     controls.append(disclosure,button(label,selectRow));
-    return makeRow(controls);
+    return makeRow(controls,key,label);
   };
-  const makeSubrow=(title,extra='')=>{
+  const makeSubrow=(title,key,description,extra='')=>{
     const label=heading(title,'span');label.className='speed-title';
-    return makeRow(label,extra);
+    return makeRow(label,key,description,extra);
   };
   const cameras=rigs.filter(r=>r.type==='camera').sort((a,b)=>a.shot-b.shot);
   if(cameras.length){
-    const cameraLane=makeRigRow('Camera',cameraTrackOpen,()=>{cameraTrackOpen=!cameraTrackOpen;},()=>{
+    const cameraLane=makeRigRow('Camera','camera',cameraTrackOpen,()=>{cameraTrackOpen=!cameraTrackOpen;},()=>{
       selectTrack(cameras.find(r=>r.shot===shot())??cameras[0]);
     });
     const cameraTracks=cameras.map(r=>makeSegment(r,cameraLane));
     if(cameraTrackOpen){
-      const lensLane=makeSubrow('Lens');
+      const lensLane=makeSubrow('Lens','camera:lens','Camera lens');
       for(const r of cameras){
         const lens=button(r.endFov===null?'Fixed lens':'Zoom',()=>{
           panelStates.set('Camera Path/Settings',true);selectTrack(r);
@@ -754,17 +897,17 @@ function renderTracks(){
         lens.style.left=(shotOrigin(r)/8*100)+'%';lens.style.width=(shotLength(r)/8*100)+'%';
         lensLane.append(lens);
       }
-      const speedLane=makeSubrow('Speed (m/s)','speed-row');
+      const speedLane=makeSubrow('Speed (m/s)','camera:speed','Camera speed','speed-row');
       for(const track of cameraTracks)makeSpeedEditor(track,speedLane);
     }
   }
   for(const r of rigs.filter(r=>r.type==='light')){
     const expanded=openTracks.has(r);
-    const lightLane=makeRigRow(r.name+' Path',expanded,()=>{
+    const lightLane=makeRigRow(r.name+' Path',r.id,expanded,()=>{
       if(expanded)openTracks.delete(r);else openTracks.add(r);
     },()=>selectTrack(r));
     const track=makeSegment(r,lightLane);
-    if(expanded)makeSpeedEditor(track,makeSubrow('Speed (m/s)','speed-row'));
+    if(expanded)makeSpeedEditor(track,makeSubrow('Speed (m/s)',r.id+':speed',r.name+' speed','speed-row'));
   }
   for(const lane of area.querySelectorAll('.track-lane')){
     const needle=document.createElement('span');needle.className='track-playhead';lane.append(needle);
@@ -810,10 +953,11 @@ function openReferences(){
   return referenceDatabase;
 }
 async function assetReference(asset,file){
+  const key=asset.userData.assetId??baseSceneAssets.indexOf(asset);
   const database=await openReferences();
   return new Promise((resolve,reject)=>{
     const tx=database.transaction('images',file?'readwrite':'readonly');
-    const store=tx.objectStore('images');const key=sceneAssets.indexOf(asset);
+    const store=tx.objectStore('images');
     const request=file?store.put(file,key):store.get(key);
     tx.oncomplete=()=>resolve(file??request.result);
     tx.onerror=()=>reject(tx.error);
@@ -857,11 +1001,142 @@ function renderAssets(el){
     finally{upload.disabled=false;}
   });
 }
-function saveProject(){try{localStorage.setItem('storyboard-app-v1',JSON.stringify({sky,rigs:rigs.map(r=>({name:r.name,type:r.type,shot:r.shot,shape:r.shape,points:r.points.map(p=>p.toArray()),fov:r.fov,endFov:r.endFov,power:r.power,hue:r.hue,soft:r.soft,travel:r.travel,target:r.target,focus:r.focus,rotation:r.rotation,start:r.start,ease:r.ease,peak:r.peak,speedProfile:r.speedProfile,angle:r.angle,decay:r.decay})),objects:sceneAssets.map(o=>({name:o.name,deleted:!o.parent,position:o.position.toArray(),rotation:o.rotation.toArray(),scale:o.scale.toArray()}))}));dirty=false;showSave();$('status').textContent='Saved in this browser';}catch{$('status').textContent='Browser storage is unavailable';}}
-try{const data=JSON.parse(localStorage.getItem('storyboard-app-v1'));if(data?.sky)Object.assign(sky,data.sky);if(data?.rigs){for(const r of [...rigs])removeRig(r);for(const d of data.rigs){if(d.type==='camera'&&rigs.some(r=>r.type==='camera'&&r.shot===d.shot))continue;const {points,...attrs}=d;rigs.push(Object.assign(rig(d.name,d.type==='light'?0xffba55:0x61dcf5,points,d.type),attrs));}selected=rigs.find(r=>r.type==='light')??rigs[0]??{kind:'object',object:bench};serial=rigs.length+1;data.objects?.forEach((d,i)=>{if(d.name&&sceneAssets[i])sceneAssets[i].name=d.name;if(d.deleted)sceneAssets[i]?.removeFromParent();sceneAssets[i]?.position.fromArray(d.position);sceneAssets[i]?.rotation.fromArray(d.rotation);sceneAssets[i]?.scale.fromArray(d.scale);});}}catch{}
+const projectStoreKey='storyboard-projects-v1';
+let rowHeights={};
+function objectState(object){
+  return {name:object.name,type:object.userData.buildType,id:object.userData.assetId,
+    deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
+}
+const baseObjectStates=baseSceneAssets.map(objectState);
+function serializeProject(){
+  return {
+    sky:{...sky},
+    rigs:rigs.map(r=>({
+      id:r.id,name:r.name,type:r.type,shot:r.shot,shape:r.shape,points:r.points.map(p=>p.toArray()),
+      fov:r.fov,endFov:r.endFov,power:r.power,hue:r.hue,soft:r.soft,travel:r.travel,target:r.target,
+      focus:[...r.focus],rotation:[...r.rotation],start:r.start,ease:r.ease,peak:r.peak,
+      speedProfile:r.speedProfile?structuredClone(r.speedProfile):undefined,angle:r.angle,decay:r.decay
+    })),
+    objects:sceneAssets.map(objectState),rowHeights:{...rowHeights}
+  };
+}
+const sampleProject={id:'bus-stop',name:'Bus Stop',sample:true,data:serializeProject()};
+let projects={active:sampleProject.id,items:[sampleProject]};
+try{
+  const saved=JSON.parse(localStorage.getItem(projectStoreKey));
+  if(saved?.items?.some(p=>p.id===saved.active))projects=saved;
+  else{
+    const legacy=JSON.parse(localStorage.getItem('storyboard-app-v1'));
+    if(legacy?.rigs)sampleProject.data={...sampleProject.data,...legacy};
+  }
+}catch{}
+const currentProject=()=>projects.items.find(p=>p.id===projects.active);
+function applyObjectState(object,state){
+  object.name=state.name??object.name;
+  if(state.position)object.position.fromArray(state.position);
+  if(state.rotation)object.rotation.fromArray(state.rotation);
+  if(state.scale)object.scale.fromArray(state.scale);
+  if(state.deleted)object.removeFromParent();else objects.add(object);
+}
+function loadProject(project){
+  stopPlacement();cancelDraft();gizmo.detach();orbit.reset();resetRig=null;creatingRig=false;pickingFocus=false;
+  editingFocus=false;rigMoverVisible=false;isolated=false;assetSelection=null;currentSkyPreset='';
+  setPlaying(false);time=0;$('scrub').value=0;
+  const data=project.data;
+  rowHeights={...data.rowHeights};cameraTrackOpen=true;
+  Object.assign(sky,defaultSky,data.sky);
+  sampleSet.forEach(o=>{o.visible=project.sample;});
+  floor.material.map=project.sample?pavingMap:null;
+  floor.material.color.setHex(project.sample?0x7e8389:0x36424d);
+  floor.material.needsUpdate=true;
+  for(const object of sceneAssets)if(object.userData.buildType)disposeBuildItem(object);else object.removeFromParent();
+  sceneAssets.length=0;
+  if(project.sample)baseSceneAssets.forEach((o,i)=>{
+    applyObjectState(o,{...baseObjectStates[i],...data.objects?.[i]});
+    sceneAssets.push(o);
+  });
+  for(const saved of data.objects??[]){
+    if(!Object.hasOwn(buildItems,saved.type))continue;
+    const object=makeBuildItem(saved.type,saved.id);applyObjectState(object,saved);sceneAssets.push(object);
+  }
+  for(const r of [...rigs])removeRig(r);
+  for(const d of data.rigs??[]){
+    if(d.type==='camera'&&rigs.some(r=>r.type==='camera'&&r.shot===d.shot))continue;
+    const {points,...attrs}=d;
+    rigs.push(Object.assign(rig(d.name,d.type==='light'?0xffba55:0x61dcf5,points,d.type),attrs));
+  }
+  serial=rigs.length+1;
+  selected=project.sample?rigs.find(r=>r.type==='light'&&r.shot===0)??null:null;
+  if(selected)openTracks.add(selected);
+  tab=project.sample?'Lighting':'Build';
+  if(tab==='Build')panelStates.set('Scene Objects',true);
+  dirty=false;
+  $('project-title').textContent=project.name;
+  $('project-title').title=project.name;
+  renderUI();
+}
+function persistProjects(next){
+  try{
+    localStorage.setItem(projectStoreKey,JSON.stringify(next));
+    projects=next;return true;
+  }catch{
+    const message='Could not save projects in this browser';
+    $('status').textContent=message;$('project-feedback').textContent=message;return false;
+  }
+}
+function saveProject(){
+  const items=projects.items.map(p=>p.id===projects.active?{...p,data:serializeProject()}:p);
+  if(!persistProjects({...projects,items}))return false;
+  dirty=false;$('status').textContent='Saved in this browser';return true;
+}
+function openProject(id){
+  if(id!==projects.active){
+    if(dirty&&!saveProject())return;
+    if(!persistProjects({...projects,active:id}))return;
+    loadProject(currentProject());
+  }
+  $('projects-dialog').close();
+}
+function refreshProjectDialog(){
+  $('project-name').value=currentProject().name;
+  $('projects-list').replaceChildren(...projects.items.map(p=>{
+    const open=button(p.name,()=>openProject(p.id));open.setAttribute('aria-current',p.id===projects.active?'true':'false');return open;
+  }));
+}
+$('save-current').onclick=saveProject;
+$('projects-button').onclick=()=>{
+  refreshProjectDialog();$('project-feedback').textContent='';$('projects-dialog').showModal();
+};
+$('close-projects').onclick=()=>$('projects-dialog').close();
+$('rename-project').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('project-name').value.trim();
+  if(!name)return;
+  const items=projects.items.map(p=>p.id===projects.active?{...p,name,data:serializeProject()}:p);
+  if(!persistProjects({...projects,items}))return;
+  dirty=false;showSave();$('project-title').textContent=name;$('project-title').title=name;
+  refreshProjectDialog();$('project-feedback').textContent='Project renamed';
+};
+$('new-project').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('new-project-name').value.trim();
+  if(!name||(dirty&&!saveProject()))return;
+  const project={id:T.MathUtils.generateUUID(),name,sample:false,data:{rigs:[],objects:[]}};
+  if(!persistProjects({active:project.id,items:[...projects.items,project]}))return;
+  e.target.reset();loadProject(project);$('projects-dialog').close();
+};
 const ray=new T.Raycaster();ray.layers.enable(1);const pointer=new T.Vector2();
 function cast(e){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(pointer,view);}
 function point(e){cast(e);return ray.ray.intersectPlane(new T.Plane(v(0,1,0),-(draw?.plane??0)),v());}
+function placementPoint(e){
+  const location=point(e);
+  if(!location||Math.abs(location.x)>17||Math.abs(location.z)>17)return null;
+  if(snapToGrid){
+    location.x=Math.round(location.x*2)/2;
+    location.z=Math.round(location.z*2)/2;
+  }
+  return location;
+}
 let down, pressedMover;
 function hideRigMover(){
   rigMoverVisible=false;
@@ -881,7 +1156,14 @@ if(shape==='Ellipse')return Array.from({length:49},(_,i)=>{const t=2*Math.PI*i/4
 return points;
 }
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.button!==0)return;down=[e.clientX,e.clientY];pressedMover=gizmo.dragging;if(draw){const p=point(e);if(p)draw.points.push(p);renderer.domElement.setPointerCapture(e.pointerId);}});
-renderer.domElement.addEventListener('pointermove',e=>{if(draw&&down){const p=point(e);if(p&&(!draw.points.length||p.distanceTo(draw.points.at(-1))>.025)){draw.points.push(p);draftPreview(shapePoints(draw.shape,draw.points));}}});
+renderer.domElement.addEventListener('pointermove',e=>{
+  if(placementGhost){
+    const location=placementPoint(e);
+    placementGhost.visible=!!location;
+    if(location)placementGhost.position.copy(location);
+  }
+  if(draw&&down){const p=point(e);if(p&&(!draw.points.length||p.distanceTo(draw.points.at(-1))>.025)){draw.points.push(p);draftPreview(shapePoints(draw.shape,draw.points));}}});
+renderer.domElement.addEventListener('pointerleave',()=>{if(placementGhost)placementGhost.visible=false;});
 renderer.domElement.addEventListener('pointercancel',()=>{down=null;cancelDraft();});
 renderer.domElement.addEventListener('pointerup',e=>{
 const start=down;down=null;
@@ -892,7 +1174,8 @@ if(shape==='Pen'||shape==='Ellipse'){const track=new T.CatmullRomCurve3(raw);res
 resetRig=null;creatingRig=false;addRig(type,result.map(p=>p.toArray()),['Line','Rectangle'].includes(shape)?'line':'curve',replaceRig);return;}
 if(pickingFocus&&start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])<6){const r=rigSelection();cast(e);const p=ray.intersectObjects(objects.children,true).find(hit=>hit.object!==glass)?.point??point(e);pickingFocus=false;if(p&&r)setFocus(r,p);return;}
 if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5||pressedMover)return;
-cast(e);const eligible=rigs.filter(r=>r.shot===shot());
+if(placing){const location=placementPoint(e);if(location)placeBuildItem(location);return;}
+cast(e);const eligible=tab==='Build'?[]:rigs.filter(r=>r.shot===shot());
 const iconHit=ray.intersectObjects(eligible.flatMap(r=>[r.icon,r.lens]),false)[0]?.object;
 if(iconHit){select(eligible.find(r=>r.icon===iconHit||r.lens===iconHit));return;}
 const nodeHit=ray.intersectObjects(nodes,false)[0]?.object;
@@ -901,8 +1184,8 @@ const near=ray.intersectObjects(sceneAssets,true)[0]?.object;if(near){let root=n
 if(rigSelection())hideRigMover();
 });
 renderer.domElement.addEventListener('dblclick',()=>{isolated=!isolated;renderUI();});window.addEventListener('keydown',e=>{
-if(e.key==='Escape'){editingFocus=false;rigMoverVisible=false;cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;isolated=false;renderUI();return;}
-if(e.key==='Enter'&&selected&&!e.repeat&&!e.target.closest('input,textarea,select,button,[contenteditable=true]')){e.preventDefault();deleteSelection();}
+if(e.key==='Escape'&&!$('projects-dialog').open){stopPlacement();editingFocus=false;rigMoverVisible=false;cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;isolated=false;renderUI();return;}
+if(e.key==='Enter'&&!$('projects-dialog').open&&selected&&!e.repeat&&e.target===renderer.domElement){e.preventDefault();deleteSelection();}
 });
 renderer.domElement.tabIndex=0;
 renderer.domElement.addEventListener('pointerdown',()=>renderer.domElement.focus({preventScroll:true}));
@@ -1089,6 +1372,5 @@ if(selected?.kind==='rig'&&gizmo.object===anchor&&!gizmo.dragging)positionRigMov
 if(preview.domElement.clientWidth&&preview.domElement.clientHeight)cleanPreview();
 updateTimelinePlayhead();if(stage.clientWidth){drawStage();positionStageTags();}
 }
-if(selected?.type==='light')openTracks.add(selected);
-renderUI();requestAnimationFrame(frame);
+loadProject(currentProject());requestAnimationFrame(frame);
 </script></body></html>
