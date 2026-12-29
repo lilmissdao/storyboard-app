@@ -36,6 +36,25 @@
 .shot-ghost.track-shot{background:#203444}
 .shot-drop-line{position:fixed;z-index:91;pointer-events:none;background:#ffdb3d;border-radius:3px;box-shadow:0 0 0 1px #1e160b}
 .track-shot[data-reorder-shot]{cursor:grab}.shot-card,.track-shot[data-reorder-shot]{touch-action:none}
+ .asset-browser{display:grid;grid-template-columns:minmax(135px,185px) minmax(0,1fr);gap:12px}
+.asset-folders{display:flex;flex-direction:column;gap:5px;border-right:1px solid var(--line);padding-right:10px}
+.asset-folders button{text-align:left;overflow-wrap:anywhere}
+.asset-folder-actions,.asset-sort{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.asset-folder-form[hidden]{display:none}
+.asset-folder-form{display:grid;gap:5px}
+.asset-folder-form input,.asset-search{min-width:0;width:100%;background:#172334;border:1px solid var(--line);border-radius:6px;padding:7px;color:var(--text)}
+.asset-sort{margin-bottom:8px}
+.asset-sort .asset-search{flex:1 1 140px}
+.asset-folder-drop{outline:2px solid #ffdb3d;outline-offset:-2px}
+.asset-order-saved{background:#267749;color:white;border-color:#58be83}
+.asset-card{position:relative;min-width:0;border:1px solid var(--line);border-radius:7px;background:#182331;padding:5px;cursor:grab;touch-action:none}
+.asset-card .asset-tile{width:100%;padding:0 28px 0 0;border:0;background:none;cursor:inherit}
+.asset-card .asset-tile img{object-fit:contain}
+.asset-card .asset-star{position:absolute;top:5px;right:5px;padding:3px 5px;font-size:16px;line-height:1;z-index:1;cursor:pointer}
+.asset-card .asset-star[aria-pressed=true]{color:#ffdb3d}
+.shot-ghost.asset-card[data-layout=list]{display:block}
+.shot-ghost.asset-card[data-layout=list] .asset-tile{display:grid;grid-template-columns:minmax(70px,120px) minmax(0,1fr);align-items:center;gap:10px}
+@media(max-width:700px){.asset-browser{grid-template-columns:1fr}.asset-folders{border-right:0;flex-direction:row;flex-wrap:wrap}}
 .asset-tile{min-width:0;text-align:left}.asset-tile img{margin:0 0 5px}
 .screenshot-open{display:block;width:100%;padding:0;border:0;background:transparent;cursor:zoom-in}
 #screenshot-viewer{width:100dvw;height:100dvh;max-width:none;max-height:none;border:0;margin:0;padding:12px;background:#080d14;color:var(--text)}
@@ -426,20 +445,22 @@ function duplicateShot(){
   jumpTo(shotOrigin({shot:id}));markDirty();renderUI();
 }
 const cameraCopyTarget=id=>shots[(shotNumber(id))%shots.length].id;
-let cancelShotDrag=null;
+let cancelCardDrag=null;
 function shotDropTarget(x,y){
   const zone=document.elementFromPoint(x,y)?.closest('[data-shot-drop-zone]');
   if(!zone)return null;
-  const timeline=zone.dataset.shotDropZone==='timeline';
+  return cardDropTarget(zone,x,y,'data-reorder-shot',zone.dataset.shotDropZone==='timeline');
+}
+function cardDropTarget(zone,x,y,attribute,timeline=false){
   const horizontal=timeline||zone.dataset.layout==='grid'&&getComputedStyle(zone).gridTemplateColumns.split(' ').length>1;
   let nearest=null,best=Infinity;
-  for(const card of zone.querySelectorAll('[data-reorder-shot]')){
+  for(const card of zone.querySelectorAll('['+attribute+']')){
     const bounds=card.getBoundingClientRect();
     const dx=x-T.MathUtils.clamp(x,bounds.left,bounds.right);
     const dy=y-T.MathUtils.clamp(y,bounds.top,bounds.bottom);
     const distance=dx*dx+dy*dy;
     if(distance>=best)continue;
-    nearest={id:Number(card.dataset.reorderShot),bounds};best=distance;
+    nearest={id:card.getAttribute(attribute),bounds};best=distance;
     if(!distance)break;
   }
   if(!nearest)return null;
@@ -452,15 +473,13 @@ function shotDropTarget(x,y){
 }
 function placeShotDropLine(element,target){
   element.hidden=!target;
-  if(!target)return;
+  if(!target?.line){element.hidden=true;return;}
   for(const [key,value] of Object.entries(target.line))element.style[key]=value+'px';
 }
-function bindShotReorder(control,item){
-  control.dataset.reorderShot=item.id;
-  control.title='Drag to reorder · Alt + arrow keys to move';
+function bindCardDrag(control,targetAt,onDrop){
   let drag=null,preventClick=false;
   control.addEventListener('pointerdown',event=>{
-    if(event.button!==0||!event.isPrimary||event.target.closest('input'))return;
+    if(event.button!==0||!event.isPrimary||event.target.closest('input,[data-no-card-drag]'))return;
     preventClick=false;
     const capture=event.target,bounds=control.getBoundingClientRect();
     capture.setPointerCapture(event.pointerId);
@@ -472,7 +491,7 @@ function bindShotReorder(control,item){
       if(!event.buttons||Math.hypot(event.clientX-drag.x,event.clientY-drag.y)<5)return;
       preventClick=true;control.classList.add('shot-dragging');
       const ghost=control.cloneNode(true);
-      ghost.removeAttribute('data-reorder-shot');
+      ghost.removeAttribute('data-reorder-shot');ghost.removeAttribute('data-asset-key');
       ghost.inert=true;ghost.setAttribute('aria-hidden','true');
       ghost.classList.remove('shot-dragging');ghost.classList.add('shot-ghost');
       ghost.dataset.layout=control.closest('[data-layout]')?.dataset.layout??'';
@@ -480,27 +499,36 @@ function bindShotReorder(control,item){
       const line=document.createElement('div');line.className='shot-drop-line';line.setAttribute('aria-hidden','true');
       document.body.append(ghost,line);
       Object.assign(drag,{ghost,line});
-      cancelShotDrag=()=>finish(null);
+      cancelCardDrag=()=>finish(null);
     }
     const {ghost,bounds,x,y,line}=drag;
     ghost.style.transform='translate3d('+(bounds.left+event.clientX-x)+'px,'+(bounds.top+event.clientY-y)+'px,0)';
-    placeShotDropLine(line,shotDropTarget(event.clientX,event.clientY));
+        const target=targetAt(event.clientX,event.clientY);
+    drag.dropZone?.classList.remove('asset-folder-drop');
+    drag.dropZone=target?.element;
+    drag.dropZone?.classList.add('asset-folder-drop');
+    placeShotDropLine(line,target);
   });
   function finish(target){
     const active=drag;drag=null;
     if(!active)return;
-    cancelShotDrag=null;
-    active.ghost?.remove();active.line?.remove();control.classList.remove('shot-dragging');
+    cancelCardDrag=null;
+    active.dropZone?.classList.remove('asset-folder-drop');active.ghost?.remove();active.line?.remove();control.classList.remove('shot-dragging');
     if(active.capture.hasPointerCapture(active.id))active.capture.releasePointerCapture(active.id);
-    if(target&&active.ghost)reorderShot(item.id,target.id,target.after);
+    if(target&&active.ghost)onDrop(target);
   }
-  control.addEventListener('pointerup',event=>finish(shotDropTarget(event.clientX,event.clientY)));
+  control.addEventListener('pointerup',event=>finish(targetAt(event.clientX,event.clientY)));
   control.addEventListener('pointercancel',()=>finish(null));
   control.addEventListener('lostpointercapture',()=>finish(null));
   control.addEventListener('click',event=>{
     if(!preventClick||event.detail===0)return;
     preventClick=false;event.preventDefault();event.stopImmediatePropagation();
   },true);
+ }
+function bindShotReorder(control,item){
+  control.dataset.reorderShot=item.id;
+  control.title='Drag to reorder · Alt + arrow keys to move';
+  bindCardDrag(control,shotDropTarget,target=>reorderShot(item.id,Number(target.id),target.after));
   control.addEventListener('keydown',event=>{
     if(!event.altKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;
     event.preventDefault();
@@ -2440,27 +2468,195 @@ function assetThumbnail(asset){
   });
   return renderObjectThumbnail(model,160,90);
 }
+const assetKey=asset=>asset.userData.assetId??'sample:'+baseSceneAssets.indexOf(asset);
+const assetNameOrder=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+let assetScope='all',assetQuery='',assetSort='manual';
+const assetOrderDrafts=new Map();
+function assetLibrary(){
+  return currentProject().assetLibrary??{folders:[],members:{},favorites:[],orders:{}};
+}
+function editAssetLibrary(edit){
+  const project=currentProject(),next=structuredClone(assetLibrary());
+  edit(next);
+  return persistProjects({...projects,items:projects.items.map(item=>item.id===project.id?{...item,assetLibrary:next}:item)});
+}
+function assetsInScope(scope,library){
+  return sceneAssets.filter(asset=>{
+    if(!asset.parent)return false;
+    const key=assetKey(asset),folder=library.members[key]??'unfiled';
+    return scope==='all'||(scope==='favorites'?library.favorites.includes(key):folder===scope);
+  });
+}
+function manualAssets(scope,library){
+  const ids=assetOrderDrafts.get(scope)??library.orders[scope]??[];
+  const ranks=new Map(ids.map((id,index)=>[id,index]));
+  return assetsInScope(scope,library).sort((a,b)=>(ranks.get(assetKey(a))??Infinity)-(ranks.get(assetKey(b))??Infinity));
+}
+function assetDropTarget(x,y){
+  const hovered=document.elementFromPoint(x,y);
+  const folder=hovered?.closest('[data-asset-folder]');
+  if(folder&&folder.dataset.assetFolder!=='all')return {folder:folder.dataset.assetFolder,element:folder};
+  const zone=hovered?.closest('[data-asset-grid]');
+  return zone&&assetSort==='manual'?cardDropTarget(zone,x,y,'data-asset-key'):null;
+}
+function moveAssetToFolder(key,folder){
+  return editAssetLibrary(library=>{
+    if(folder==='favorites'){
+      if(!library.favorites.includes(key))library.favorites.push(key);
+    }else if(folder==='unfiled')delete library.members[key];
+    else library.members[key]=folder;
+  });
+}
+function reorderAssets(key,target,after){
+  const order=manualAssets(assetScope,assetLibrary()).map(assetKey);
+  const from=order.indexOf(key),anchor=order.indexOf(target);
+  if(from<0||anchor<0||from===anchor)return;
+  const boundary=anchor+Number(after),to=boundary-Number(from<boundary);
+  if(to===from)return;
+  order.splice(from,1);order.splice(to,0,key);
+  assetOrderDrafts.set(assetScope,order);
+}
 function renderAssets(el){
   releaseGalleryUrls();
   el.replaceChildren();
   const layout=document.createElement('div');layout.className='asset-workspace';el.append(layout);
   const list=section('Project assets');layout.append(list);
-  const {controls,list:grid}=makeGallery('Assets');list.append(controls,grid);
+  const browser=document.createElement('div');browser.className='asset-browser';list.append(browser);
+  const folders=document.createElement('div');folders.className='asset-folders';browser.append(folders);
+  const catalogue=document.createElement('div');browser.append(catalogue);
+  const {controls,list:grid}=makeGallery('Assets');
+  grid.dataset.assetGrid='';
+  const filters=document.createElement('div');filters.className='asset-sort';
+  const search=document.createElement('input');search.type='search';search.className='asset-search';
+  search.placeholder='Search assets';search.setAttribute('aria-label','Search assets');search.value=assetQuery;
+  const sort=document.createElement('select');sort.setAttribute('aria-label','Asset order');
+  sort.append(new Option('Custom order','manual'),new Option('Name A–Z','az'),new Option('Name Z–A','za'));sort.value=assetSort;
+  const saveOrder=button('Save custom order',()=>{
+    if(!editAssetLibrary(next=>{
+      next.orders[assetScope]=manualAssets(assetScope,next).map(assetKey);
+      for(const [scope,order] of assetOrderDrafts)next.orders[scope]=[...order];
+    }))return;
+    assetOrderDrafts.clear();
+    saveOrder.textContent='Saved';saveOrder.classList.add('asset-order-saved');
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>{saveOrder.textContent='Save custom order';saveOrder.classList.remove('asset-order-saved');},1100);
+  });
+  let saveTimer;
+  saveOrder.className='primary';saveOrder.hidden=assetSort!=='manual';
+  filters.append(search,sort,saveOrder);
+  catalogue.append(filters,controls,grid);
   if(referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}
-  const images=new Map();
-  for(const a of sceneAssets.filter(object=>object.parent)){
-    const pick=entityButton(a,()=>{assetSelection=a;renderAssets(el);});
-    pick.className+=' asset-tile';
-    const tile=document.createElement('img');tile.alt='';tile.loading='lazy';
-    tile.src=assetThumbnail(a);images.set(a,tile);
-    pick.prepend(tile);pick.setAttribute('aria-pressed',a===assetSelection);grid.append(pick);
-    assetReference(a).then(blob=>{
-      if(!blob||!pick.isConnected)return;
-      const url=URL.createObjectURL(blob);galleryUrls.add(url);tile.src=url;
-    }).catch(()=>{});
+  const library=assetLibrary(), visuals=new Map(), images=new Map();
+  const folderOptions=[{id:'all',name:'All assets'},{id:'favorites',name:'Favorites'},{id:'unfiled',name:'Unfiled'},...library.folders];
+  function selectFolder(id){
+    assetScope=id;assetSelection=null;renderAssets(el);
   }
-  if(!assetSelection)return;
+  for(const folder of folderOptions){
+    const pick=button(folder.name,()=>selectFolder(folder.id));
+    pick.dataset.assetFolder=folder.id;pick.setAttribute('aria-pressed',assetScope===folder.id);folders.append(pick);
+  }
+  const form=document.createElement('form');form.className='asset-folder-form';form.hidden=true;
+  const field=document.createElement('input');field.type='text';field.maxLength=48;field.required=true;
+  field.placeholder='Folder name';field.setAttribute('aria-label','Folder name');
+  const submit=button('Create',()=>{});submit.type='submit';
+  const cancel=button('Cancel',()=>{form.hidden=true;});cancel.type='button';
+  form.append(field,submit,cancel);
+  let editingFolder=null;
+  function showFolderForm(folder){
+    editingFolder=folder;form.hidden=false;field.value=folder?.name??'';
+    field.setCustomValidity('');submit.textContent=folder?'Save name':'Create';field.focus();field.select();
+  }
+  field.oninput=()=>field.setCustomValidity('');
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const name=field.value.trim();
+    if(!name||folderOptions.some(folder=>folder.id!==editingFolder?.id&&assetNameOrder.compare(folder.name,name)===0)){
+      field.setCustomValidity(name?'A folder with this name already exists.':'Enter a folder name.');field.reportValidity();return;
+    }
+    const id=editingFolder?.id??T.MathUtils.generateUUID();
+    if(!editAssetLibrary(next=>{
+      if(editingFolder)next.folders.find(folder=>folder.id===id).name=name;
+      else next.folders.push({id,name});
+    }))return;
+    selectFolder(id);
+  };
+  folders.append(button('New folder',()=>showFolderForm(null)),form);
+  const currentFolder=library.folders.find(folder=>folder.id===assetScope);
+  if(currentFolder){
+    const actions=document.createElement('div');actions.className='asset-folder-actions';
+    actions.append(button('Rename folder',()=>showFolderForm(currentFolder)),button('Delete folder',()=>{
+      if(!window.confirm('Delete “'+currentFolder.name+'”? Its assets will move to Unfiled.'))return;
+      if(!editAssetLibrary(next=>{
+        next.folders=next.folders.filter(folder=>folder.id!==currentFolder.id);
+        delete next.orders[currentFolder.id];
+        for(const [key,folder] of Object.entries(next.members))if(folder===currentFolder.id)delete next.members[key];
+      }))return;
+      assetOrderDrafts.delete(currentFolder.id);selectFolder('unfiled');
+    }));
+    folders.append(actions);
+  }
+  function drawAssets(){
+    grid.replaceChildren();images.clear();
+    const data=assetLibrary(),needle=assetQuery.trim().toLocaleLowerCase();
+    const ordered=assetSort==='manual'?manualAssets(assetScope,data):assetsInScope(assetScope,data)
+      .sort((a,b)=>(assetSort==='az'?1:-1)*assetNameOrder.compare(a.name,b.name));
+    const visible=ordered.filter(asset=>asset.name.toLocaleLowerCase().includes(needle));
+    if(!visible.length)grid.append(heading(needle?'No matching assets':assetScope==='favorites'?'No favorites yet':'This folder is empty','p'));
+    for(const asset of visible){
+      const key=assetKey(asset),card=document.createElement('div');
+      card.className='asset-card';card.dataset.assetKey=key;
+      const pick=entityButton(asset,()=>{assetSelection=asset;renderAssets(el);});
+      pick.classList.add('asset-tile');pick.setAttribute('aria-pressed',asset===assetSelection);
+      const tile=document.createElement('img');tile.alt='';tile.loading='lazy';
+      if(!visuals.has(asset)){
+        const visual={url:assetThumbnail(asset)};
+        visuals.set(asset,visual);
+        assetReference(asset).then(blob=>{
+          if(!blob||!grid.isConnected)return;
+          const url=URL.createObjectURL(blob);galleryUrls.add(url);visual.url=url;
+          if(images.has(asset))images.get(asset).src=url;
+        }).catch(()=>{});
+      }
+      tile.src=visuals.get(asset).url;images.set(asset,tile);pick.prepend(tile);
+      const starred=data.favorites.includes(key);
+      const star=button(starred?'★':'☆',()=>{
+        if(editAssetLibrary(next=>{
+          next.favorites=starred?next.favorites.filter(id=>id!==key):[...next.favorites,key];
+        })){
+          drawAssets();
+          [...grid.querySelectorAll('.asset-card')].find(item=>item.dataset.assetKey===key)?.querySelector('.asset-star').focus();
+        }
+      });
+      star.className='asset-star';star.dataset.noCardDrag='';star.setAttribute('aria-pressed',starred);
+      star.setAttribute('aria-label',(starred?'Unstar ':'Star ')+asset.name);
+      card.append(pick,star);grid.append(card);
+      bindCardDrag(card,assetDropTarget,target=>{
+        if(target.folder){
+          if(moveAssetToFolder(key,target.folder))renderAssets(el);
+        }else{reorderAssets(key,target.id,target.after);drawAssets();}
+      });
+      pick.addEventListener('keydown',event=>{
+        if(assetSort!=='manual'||!event.altKey||!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key))return;
+        event.preventDefault();
+        const direction=['ArrowLeft','ArrowUp'].includes(event.key)?-1:1;
+        const neighbor=visible[visible.indexOf(asset)+direction];
+        if(!neighbor)return;
+        reorderAssets(key,assetKey(neighbor),direction>0);drawAssets();
+        [...grid.querySelectorAll('.asset-card')].find(item=>item.dataset.assetKey===key)?.querySelector('.asset-tile').focus();
+      });
+    }
+  }
+  search.oninput=()=>{assetQuery=search.value;drawAssets();};
+  sort.onchange=()=>{assetSort=sort.value;saveOrder.hidden=assetSort!=='manual';drawAssets();};
+  drawAssets();
+  if(!assetSelection?.parent)return;
   const asset=assetSelection, panel=entitySection(asset,'Assets');panel.className='group';layout.append(panel);
+  const folderLabel=heading('Folder','label'),folderSelect=document.createElement('select');
+  folderSelect.setAttribute('aria-label','Move asset to folder');
+  for(const folder of folderOptions.filter(item=>!['all','favorites'].includes(item.id)))folderSelect.append(new Option(folder.name,folder.id));
+  folderSelect.value=library.members[assetKey(asset)]??'unfiled';
+  folderSelect.onchange=()=>{if(moveAssetToFolder(assetKey(asset),folderSelect.value))renderAssets(el);};
+  folderLabel.append(folderSelect);panel.append(folderLabel);
   const reference=section('Appearance reference','Assets/'+sceneAssets.indexOf(asset)+'/reference',false);panel.append(reference);
   const message=heading('Loading reference…','p');message.setAttribute('role','status');reference.append(message);
   const image=document.createElement('img');image.alt=asset.name+' appearance reference';image.className='reference-image';image.hidden=true;reference.append(image);
@@ -2643,7 +2839,7 @@ function consolidateLegacyRooms(savedObjects){
 function loadProject(project,recoverEdit=false){
   const activeObject=selected?.object,activeRig=rigSelection(),activeNode=selected?.index;
   clearScreenshotPreview();releaseGalleryUrls();
-  if(!recoverEdit){transformOpen=false;resetWorkspaceView();time=0;}
+  if(!recoverEdit){transformOpen=false;resetWorkspaceView();time=0;assetScope='all';assetQuery='';assetSort='manual';assetOrderDrafts.clear();}
   stopPlacement();cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;
   editingFocus=false;isolated=false;assetSelection=null;currentSkyPreset='';
   setPlaying(false);
@@ -3104,7 +3300,7 @@ if(tab==='Workspace'){
 });
 renderer.domElement.addEventListener('dblclick',()=>{isolated=!isolated;renderUI();});window.addEventListener('keydown',e=>{
 if(exportDialog.open||screenshotViewer.open)return;
-if(e.key==='Escape'&&cancelShotDrag){e.preventDefault();cancelShotDrag();return;}
+if(e.key==='Escape'&&cancelCardDrag){e.preventDefault();cancelCardDrag();return;}
 if(e.key==='Escape'&&!$('projects-dialog').open){
 const activeTool=sceneDrag||sizeDrag||objectTool==='image'||placing||draw||creatingRig||pickingFocus||editingFocus||isolated||!objectMenu.hidden;
 down=null;finishSceneDrag(true);finishSizeDrag(true);if(objectTool==='image')objectTool='direct';endImageDrag();objectMenu.hidden=true;stopPlacement();editingFocus=false;cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;isolated=false;if(activeTool)renderUI();else select(null);return;}
