@@ -108,9 +108,11 @@ header{flex:none}
 .size-handle{position:absolute;translate:-50% -50%;pointer-events:auto;border:2px solid #073438;border-radius:3px;background:#72f3dd;color:#082b2b;width:16px;height:16px;padding:0;cursor:move}
 .size-handle{touch-action:none}
 .size-handle.uniform{background:#f5ca77;border-radius:50%;cursor:nesw-resize}
-.size-handle.edge{width:11px;height:11px;border-radius:2px}
+.size-handle.edge{width:18px;height:18px;border:0;background:transparent;color:#72f3dd;filter:drop-shadow(0 0 1px #082b2b) drop-shadow(0 1px 1px #082b2b)}
+.size-handle.edge::after{content:"";display:block;width:100%;height:100%;background:currentColor;rotate:var(--direction,0rad);clip-path:polygon(8% 40%,55% 40%,55% 16%,98% 50%,55% 84%,55% 60%,8% 60%)}
 .stage.is-dragging canvas{cursor:grabbing}
-.size-handle:hover,.size-handle:focus-visible{background:white;border-color:#082b2b}
+.size-handle.uniform:hover,.size-handle.uniform:focus-visible{background:white;border-color:#082b2b}
+.size-handle.edge:hover,.size-handle.edge:focus-visible{color:white}
 .object-tools{margin:.45rem 0}
 .build-tabs{display:flex;gap:4px}
 .build-catalog header{justify-content:flex-start}
@@ -317,7 +319,7 @@ const lamp=type==='light'?new T.SpotLight(0xffbd78,75,22,.52,.58,1.5):null;
 if(lamp){lamp.castShadow=true;lamp.shadow.mapSize.set(1024,1024);lamp.shadow.bias=-.0005;scene.add(lamp,lamp.target);}
 return {kind:'rig',id:T.MathUtils.generateUUID(),name,color,icon,lens,root,line,lamp,beam,labels,type,points:points.map(p=>v(...p)),anchor:0,shape:'curve',fov:39,endFov:null,power:75,hue:'#ffbd78',soft:.58,target:'Point',focus:[-.35,1.05,0],rotation:[0,0,0],travel:null,start:0,ease:.85,peak:.5,angle:30,decay:1.5};}
 let rigs=[rig('Camera 01',0x61dcf5,[[3,1.7,4.6],[1.5,1.53,3.65],[.1,1.48,3.15]],'camera'),rig('Light 02',0xffba55,[[-3,3.6,2],[-.9,3.0,2.65],[2,2.44,1.5]],'light'),rig('Camera 02',0x61dcf5,[[.75,1.5,-3.5],[.92,1.58,-3.53]],'camera')];
-rigs.forEach((r,i)=>r.shot=i===2?1:0);let selected=rigs[1],tab='Workspace',time=0,playing=false,previous=0,dirty=false,isolated=false,draw=null,resetRig=null,pickingFocus=false,preferredNodes=5,creatingRig=false,editingFocus=false;
+rigs.forEach((r,i)=>r.shot=i===2?1:0);let selected=null,tab='Workspace',time=0,playing=false,previous=0,dirty=false,isolated=false,draw=null,resetRig=null,pickingFocus=false,preferredNodes=5,creatingRig=false,editingFocus=false;
 let nodes=[];
 function curve(r){return r.shape==='line'?new T.CurvePath():new T.CatmullRomCurve3(r.points);}
 function path(r){const c=curve(r);if(r.shape==='line')for(let i=1;i<r.points.length;i++)c.add(new T.LineCurve3(r.points[i-1],r.points[i]));return c;}
@@ -722,7 +724,7 @@ function finishPlacement(target){
   const [position,scale,angle]=start?layoutPlacement(placing,start,end):[end,target.scale??v(1,1,1),target.angle];
   const object=addBuildPiece(placing,position,scale,angle);
   if(isHole(placing))object.userData.cutSide=target.cutSide;
-  dirty=true;select({kind:'object',object});
+  dirty=true;select(null);
 }
 function buildIcon(type){
   if(buildIcons.has(type))return buildIcons.get(type);
@@ -1209,7 +1211,7 @@ tools.replaceChildren(
   }):[]),
   ...(creatingRig?[button('Use default path',()=>{const type=creatingRig;addRig(type,[[2,2,3],[1,2,2]]);})]:[])
 );
-$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag to move · Shift-drag to lift · Drag a side to stretch · Drag the corner to scale':r?'Drag the rig to move its path · Drag a point to edit it':'Drag the scene to orbit · Drag an object to move it';
+$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag selection to move · Click off to deselect · Drag an arrow to stretch':r?'Drag the rig to move its path · Drag a point to edit it':'Drag anywhere to orbit · Click an object to select';
 const inspector=$('inspector');inspector.replaceChildren();
 const objectList=section('Scene Objects','Scene Objects');
 inspector.append(objectList);
@@ -2017,7 +2019,7 @@ function placementTarget(e){
   if(isWindow)location.y-=.525;
   return {position:location,angle:0};
 }
-let down, wallErase=null, rightDown=null;
+let down, orbitMoved=false, wallErase=null, rightDown=null;
 const objectMenu=$('object-menu');
 function beginImageDrag(e){
   const object=selected?.object, state=object&&selectedSurface(object);
@@ -2110,9 +2112,12 @@ function pickDraggable(e){
   return rig?{kind:'rig',item:rig,rig,point:rig.root.position.clone()}:null;
 }
 function beginSceneDrag(e){
-  if(placing||draw||pickingFocus||tab!=='Workspace')return;
+  if(!selected||placing||draw||pickingFocus||tab!=='Workspace')return;
   const hit=pickDraggable(e);
   if(!hit)return;
+  const sameObject=hit.kind==='object'&&hit.item.object===selected.object;
+  const sameRig=hit.rig&&hit.rig===rigSelection();
+  if(!sameObject&&!sameRig)return;
   const {item,rig,kind,point}=hit;
   if(item&&!(item===selected&&!editingFocus||item.object&&item.object===selected?.object))select(item);
   setPlaying(false);
@@ -2241,16 +2246,18 @@ renderer.domElement.addEventListener('contextmenu',e=>{
   objectMenu.style.top=T.MathUtils.clamp(e.clientY-rect.top,0,Math.max(0,stage.clientHeight-objectMenu.offsetHeight))+'px';
   $('delete-object').focus({preventScroll:true});
 });
-renderer.domElement.addEventListener('pointerdown',e=>{if(e.button!==0)return;down=[e.clientX,e.clientY];if(draw){const p=point(e);if(p)draw.points.push(p);renderer.domElement.setPointerCapture(e.pointerId);}});
+renderer.domElement.addEventListener('pointerdown',e=>{if(e.button!==0)return;down=[e.clientX,e.clientY];orbitMoved=false;if(draw){const p=point(e);if(p)draw.points.push(p);renderer.domElement.setPointerCapture(e.pointerId);}});
 renderer.domElement.addEventListener('pointermove',e=>{
   if(imageDrag){dragSurfaceImage(e);return;}
   if(sceneDrag){moveSceneDrag(e);return;}
   if(wallErase){sampleWallErase(e);return;}
+  if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)orbitMoved=true;
   if(placementGhost)previewPlacement(placementTarget(e));
   if(draw&&down){const p=point(e);if(p&&(!draw.points.length||p.distanceTo(draw.points.at(-1))>.025)){draw.points.push(p);draftPreview(shapePoints(draw.shape,draw.points));}}});
 renderer.domElement.addEventListener('pointerleave',()=>{if(placementGhost)placementGhost.visible=false;wallStake.visible=false;startStake.visible=false;});
 renderer.domElement.addEventListener('pointercancel',()=>{down=null;finishSceneDrag(true);endImageDrag();stopPlacement();cancelDraft();renderUI();});
 renderer.domElement.addEventListener('pointerup',e=>{
+if(e.button!==0)return;
 const start=down;down=null;
 if(sceneDrag){if(e.pointerId===sceneDrag.pointerId)finishSceneDrag();return;}
 if(imageDrag){endImageDrag();return;}
@@ -2267,12 +2274,17 @@ let result=raw;
 if(shape==='Pen'||shape==='Ellipse'){const track=new T.CatmullRomCurve3(raw);result=resample(track,shape==='Ellipse'?Math.max(5,preferredNodes):preferredNodes);}
 resetRig=null;creatingRig=false;addRig(type,result.map(p=>p.toArray()),['Line','Rectangle'].includes(shape)?'line':'curve',replaceRig);return;}
 if(pickingFocus&&start&&Math.hypot(e.clientX-start[0],e.clientY-start[1])<6){const r=rigSelection();cast(e);const p=ray.intersectObjects(objects.children,true).find(hit=>hit.object!==glass)?.point??point(e);pickingFocus=false;if(p&&r)setFocus(r,p);return;}
-if(!start||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;
+if(!start||orbitMoved||Math.hypot(e.clientX-start[0],e.clientY-start[1])>5)return;
 if(placing){finishPlacement(placementTarget(e));return;}
-if(selected)select(null);
+if(tab==='Workspace'){
+  const item=pickDraggable(e)?.item??null;
+  if(item!==selected)select(item);
+}
 });
 renderer.domElement.addEventListener('dblclick',()=>{isolated=!isolated;renderUI();});window.addEventListener('keydown',e=>{
-if(e.key==='Escape'&&!$('projects-dialog').open){finishSceneDrag(true);finishSizeDrag(true);if(objectTool==='image')objectTool='direct';endImageDrag();objectMenu.hidden=true;stopPlacement();editingFocus=false;cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;isolated=false;renderUI();return;}
+if(e.key==='Escape'&&!$('projects-dialog').open){
+const activeTool=sceneDrag||sizeDrag||objectTool==='image'||placing||draw||creatingRig||pickingFocus||editingFocus||isolated||!objectMenu.hidden;
+down=null;finishSceneDrag(true);finishSizeDrag(true);if(objectTool==='image')objectTool='direct';endImageDrag();objectMenu.hidden=true;stopPlacement();editingFocus=false;cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;isolated=false;if(activeTool)renderUI();else select(null);return;}
 const editingControl=e.target.closest?.('input,textarea,select,[contenteditable],.speed-control,.row-resize');
 if(!selected||e.repeat||editingControl||$('projects-dialog').open)return;
 if(e.key==='Delete'||(e.key==='Enter'&&e.target===renderer.domElement)){
@@ -2609,7 +2621,7 @@ function updateSizeHandles(){
   for(const {control,axis,side} of resizeHandles){
     const pixel=axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
     const {x,y,z}=pixel??{x:-1,y:-1,z:0};
-    const overlaps=occupied.some(point=>Math.hypot(point.x-x,point.y-y)<13);
+    const overlaps=occupied.some(point=>Math.hypot(point.x-x,point.y-y)<18);
     control.hidden=sizeDrag?.control!==control&&(x<0||x>stage.clientWidth||y<0||y>stage.clientHeight||
       z< -1||z>1||fixedDepth&&axis==='z'||overlaps);
     if(control.hidden)continue;
@@ -2618,6 +2630,7 @@ function updateSizeHandles(){
     if(axis){
       const base=stageProjection(object.localToWorld(resizeFace(bounds,axis,-side)));
       const dx=x-base.x,dy=y-base.y;
+      control.style.setProperty('--direction',Math.atan2(dy,dx)+'rad');
       control.style.cursor=Math.abs(dx)>2*Math.abs(dy)?'ew-resize':Math.abs(dy)>2*Math.abs(dx)?'ns-resize':dx*dy<0?'nesw-resize':'nwse-resize';
     }
   }
