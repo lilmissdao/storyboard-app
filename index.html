@@ -156,6 +156,9 @@ header{flex:none}
 .build-tabs button{padding:2px 7px;font-size:11px}
 .build-options{display:flex;gap:8px;flex-wrap:wrap}.build-options label[hidden]{display:none}
 .build-menu{position:absolute;z-index:6;background:#122031;border:1px solid #526677;border-radius:7px;padding:5px}
+.ground-menu-title{display:block;padding:4px 8px;color:#aebdcc;font-size:12px}
+.ground-color-controls{display:flex;align-items:center;gap:6px}
+.ground-color-controls output{color:#aebdcc}
 .build-menu button{display:block;width:100%;text-align:left}.build-menu button[hidden]{display:none}
 .stage.is-erasing canvas{cursor:crosshair}
 
@@ -189,7 +192,7 @@ header{flex:none}
     <button data-pan="right" aria-label="Pan right" title="Pan right">→</button>
     <button data-pan="down" aria-label="Pan down" title="Pan down">↓</button>
   </div>
-  <div id="object-menu" class="build-menu" hidden><button id="duplicate-object" hidden>Duplicate</button><button id="delete-object">Delete</button></div></section>
+  <div id="object-menu" class="build-menu" hidden><div id="ground-material-menu" hidden></div><button id="duplicate-object" hidden>Duplicate</button><button id="delete-object">Delete</button></div></section>
   <div class="splitter" id="inspector-divider" role="separator" tabindex="0" aria-label="Resize inspector" aria-controls="inspector-panel" aria-orientation="vertical"></div>
   <aside id="inspector-panel" aria-label="Inspector">
     <details id="editor-preview" open><summary>Render Preview</summary><canvas id="preview"></canvas><div class="preview-actions"><button id="save-camera-frame" type="button">Save camera frame</button></div></details>
@@ -611,7 +614,7 @@ function makeBuildItem(type,id=T.MathUtils.generateUUID()){
   Object.assign(object.userData,{buildType:type,assetId:id});
   buildItems[type](object);
   object.userData.localBounds=new T.Box3().setFromObject(object);
-  if(type==='Ground')object.userData.ground={material:'Grass',scale:1};
+  if(type==='Ground')object.userData.ground={material:'Grass',scale:1,order:0};
   return object;
 }
 // Keep meter-sized trim and hardware while the object's scale stores its overall dimensions.
@@ -689,7 +692,7 @@ function addBuildPiece(type,position,scale=v(1,1,1),angle=0){
   while(sceneAssets.some(o=>o.parent&&o.name===item.name))item.name=type+' '+suffix++;
   item.position.copy(position);item.scale.copy(scale);item.rotation.y=angle;
   objects.add(item);sceneAssets.push(item);wallCutsDirty=true;
-  if(item.userData.ground){texturedObjects.add(item);updateSurface(item);}
+  if(item.userData.ground){raiseGround(item);texturedObjects.add(item);updateSurface(item);}
   return item;
 }
 function layoutPlacement(type,start,end){
@@ -997,9 +1000,12 @@ function applyFinish(object,finish){
   object.userData.finish=finish?{...finish}:undefined;
   for(const mesh of finishMeshes(object)){
     const base=originalFinish.get(mesh), material=mesh.material;
-    if(finish?.color)material.color.set(finish.color);else material.color.copy(base.color);
-    const hsl=material.color.getHSL({},T.SRGBColorSpace);
-    material.color.setHSL(hsl.h,Math.min(1,hsl.s*(finish?.saturation??100)/100),hsl.l,T.SRGBColorSpace);
+    if(object.userData.ground)material.color.copy(base.color);
+    else{
+      if(finish?.color)material.color.set(finish.color);else material.color.copy(base.color);
+      const hsl=material.color.getHSL({},T.SRGBColorSpace);
+      material.color.setHSL(hsl.h,Math.min(1,hsl.s*(finish?.saturation??100)/100),hsl.l,T.SRGBColorSpace);
+    }
     material.opacity=base.opacity*(finish?.opacity??100)/100;
     const transparent=base.transparent||material.opacity<1;
     if(material.transparent!==transparent)material.needsUpdate=true;
@@ -1112,6 +1118,50 @@ function chartDimensions(object,chart){
 }
 const groundColors={Grass:[76,108,47],Pavement:[126,128,131],Dirt:[127,90,61],Asphalt:[58,63,69]};
 const groundTiles=new Map();
+function applyGroundOrder(object){
+  const order=object.userData.ground.order;
+  const mesh=object.children[0];
+  mesh.renderOrder=order;
+  mesh.material.polygonOffset=true;
+  mesh.material.polygonOffsetUnits=-4*order;
+}
+function raiseGround(object){
+  const highest=Math.max(0,...sceneAssets.filter(item=>item!==object&&item.parent&&item.userData.ground)
+    .map(item=>item.userData.ground.order));
+  if(object.userData.ground.order<=highest)object.userData.ground.order=highest+1;
+  applyGroundOrder(object);
+}
+function setGroundMaterial(object,material){
+  object.userData.ground.material=material;
+  raiseGround(object);
+  updateSurface(object);
+  markDirty();
+}
+function groundLuma(red,green,blue){return .2126*red+.7152*green+.0722*blue;}
+function recolorGround(ctx,width,height,finish){
+  const saturation=(finish?.saturation??100)/100;
+  const override=finish?.color;
+  if(!override&&saturation===1)return;
+  const image=ctx.getImageData(0,0,width,height),data=image.data;
+  let color=null,average=0;
+  if(override){
+    const target=new T.Color(override);
+    const hsl=target.getHSL({},T.SRGBColorSpace);
+    target.setHSL(hsl.h,Math.min(1,hsl.s*saturation),hsl.l,T.SRGBColorSpace);
+    const rgb=target.getRGB({},T.SRGBColorSpace);
+    color=[255*rgb.r,255*rgb.g,255*rgb.b];
+    let samples=0;
+    for(let i=0;i<data.length;i+=68){average+=groundLuma(data[i],data[i+1],data[i+2]);samples++;}
+    average/=samples;
+  }
+  for(let i=0;i<data.length;i+=4){
+    const light=groundLuma(data[i],data[i+1],data[i+2]);
+    for(let channel=0;channel<3;channel++){
+      data[i+channel]=color?color[channel]+.65*(light-average):light+(data[i+channel]-light)*saturation;
+    }
+  }
+  ctx.putImageData(image,0,0);
+}
 function groundTile(name){
   if(name==='Pavement')return pavingMap.image;
   if(groundTiles.has(name))return groundTiles.get(name);
@@ -1133,16 +1183,16 @@ function groundTile(name){
   groundTiles.set(name,tile);
   return tile;
 }
-function drawSurfaceLayers(record,layers,dimensions,ground){
+function drawSurfaceLayers(record,layers,dimensions,ground,finish){
   const aspect=Math.max(.001,dimensions.width/dimensions.height);
-  const signature=JSON.stringify([aspect,ground&&dimensions,ground,layers,layers.map(layer=>surfaceImages.has(layer.id))]);
+  const signature=JSON.stringify([aspect,ground&&[dimensions,ground.material,ground.scale,finish?.color,finish?.saturation],layers,layers.map(layer=>surfaceImages.has(layer.id))]);
   if(record.signature===signature)return;
   record.signature=signature;
   const {canvas,texture}=record;
   const width=Math.max(256,Math.round(1536*Math.min(1,aspect)));
   const height=Math.max(256,Math.round(1536*Math.min(1,1/aspect)));
   if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
-  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,width,height);
+  const ctx=canvas.getContext('2d',ground?{willReadFrequently:true}:undefined);ctx.clearRect(0,0,width,height);
   if(ground){
     const tile=groundTile(ground.material), pattern=ctx.createPattern(tile,'repeat');
     pattern.setTransform(new DOMMatrix().scale(width/dimensions.width*ground.scale/tile.width,
@@ -1164,6 +1214,7 @@ function drawSurfaceLayers(record,layers,dimensions,ground){
       ctx.fillStyle=pattern;ctx.fillRect(0,0,width,height);
     }else ctx.drawImage(image,x,y,w,h);
   }
+  if(ground)recolorGround(ctx,width,height,finish);
   texture.needsUpdate=true;
 }
 function updateSurface(object){
@@ -1180,7 +1231,7 @@ function updateSurface(object){
       canvasRecord={canvas,texture};surfaceCanvases.set(chart.root,canvasRecord);
     }
     if(!drawn.has(chart.root)){
-      drawSurfaceLayers(canvasRecord,layers,chartDimensions(object,chart),ground);drawn.add(chart.root);
+      drawSurfaceLayers(canvasRecord,layers,chartDimensions(object,chart),ground,object.userData.finish);drawn.add(chart.root);
     }
     let record=surfaceMaterials.get(mesh);
     if(!record){
@@ -1321,7 +1372,7 @@ function finishInspector(object){
     const row=heading('Ground material','label'), material=document.createElement('select');
     material.append(...Object.keys(groundColors).map(name=>new Option(name,name)));
     material.value=ground.material;material.setAttribute('aria-label','Ground material');
-    material.onchange=()=>{ground.material=material.value;updateSurface(object);markDirty();};
+    material.onchange=()=>setGroundMaterial(object,material.value);
     row.append(material);panel.append(row);
     const scaleRow=heading('Material scale','label'), scale=document.createElement('input'), value=document.createElement('output');
     scale.type='range';scale.min=10;scale.max=400;scale.value=100*ground.scale;
@@ -1334,9 +1385,25 @@ function finishInspector(object){
   const colorRow=heading('Color','label');
   const color=document.createElement('input');color.type='color';
   const sample=finishMeshes(object)[0];
-  color.value=readable.color??('#'+originalFinish.get(sample).color.getHexString());
-  color.oninput=()=>setFinish('color',color.value);
-  colorRow.append(color);panel.append(colorRow);
+  color.value=readable.color??(ground?'#808080':'#'+originalFinish.get(sample).color.getHexString());
+  if(ground){
+    color.setAttribute('aria-label','Ground color');
+    const controls=document.createElement('span');
+    controls.className='ground-color-controls';
+    const none=heading('None','output');
+    const reset=button('Reset color',()=>{
+      const {color:previousColor,...finish}=object.userData.finish??{};
+      applyFinish(object,finish);markDirty();renderUI();
+    });
+    const showOverride=active=>{none.hidden=active;reset.hidden=!active;};
+    showOverride(!!readable.color);
+    color.oninput=()=>{raiseGround(object);setFinish('color',color.value);showOverride(true);};
+    controls.append(color,none,reset);colorRow.append(controls);
+  }else{
+    color.oninput=()=>setFinish('color',color.value);
+    colorRow.append(color);
+  }
+  panel.append(colorRow);
   for(const [key,label,max] of [['saturation','Saturation',200],['opacity','Opacity',100]]){
     const row=heading(label,'label'), slider=document.createElement('input'), value=document.createElement('output');
     slider.type='range';slider.min=0;slider.max=max;slider.value=readable[key]??100;
@@ -2025,9 +2092,12 @@ const currentProject=()=>projects.items.find(p=>p.id===projects.active);
 function applyObjectState(object,state){
   object.name=state.name??object.name;
   if(object.userData.ground&&state.ground){
-    const {material,scale}=state.ground;
+    const {material,scale,order}=state.ground;
     if(Object.hasOwn(groundColors,material))object.userData.ground.material=material;
     if(Number.isFinite(scale))object.userData.ground.scale=T.MathUtils.clamp(scale,.1,4);
+    if(Number.isSafeInteger(order)&&order>0)object.userData.ground.order=order;
+    else raiseGround(object);
+    applyGroundOrder(object);
   }
   object.userData.cutSide=state.cutSide;
   object.userData.savedMount=state.wallMount;
@@ -2253,6 +2323,11 @@ function endImageDrag(){
 }
 function pickSceneObject(candidates=sceneAssets,maxDistance=Infinity){
   const hits=ray.intersectObjects(candidates.filter(o=>o.parent&&o.visible),true);
+  hits.sort((a,b)=>{
+    const first=a.object.parent?.userData.ground,second=b.object.parent?.userData.ground;
+    if(first&&second&&Math.abs(a.distance-b.distance)<1e-5)return second.order-first.order;
+    return a.distance-b.distance;
+  });
   let wallHit=null;
   for(const hit of hits){
     if(hit.distance>maxDistance)break;
@@ -2443,11 +2518,26 @@ renderer.domElement.addEventListener('contextmenu',e=>{
   select(rig??{kind:'object',object});
   $('duplicate-object').hidden=!rig;
   $('duplicate-object').textContent=rig?.type==='camera'?'Duplicate to Shot '+(rig.shot===0?2:1):'Duplicate';
+  const materials=$('ground-material-menu'), ground=object?.userData.ground;
+  materials.hidden=!ground;
+  materials.replaceChildren();
+  if(ground){
+    const label=heading('Ground material','span');label.className='ground-menu-title';
+    const choices=Object.keys(groundColors).map(name=>{
+      const choice=button(name,()=>{
+        setGroundMaterial(object,name);objectMenu.hidden=true;renderUI();
+        renderer.domElement.focus({preventScroll:true});
+      });
+      choice.setAttribute('aria-pressed',name===ground.material);
+      return choice;
+    });
+    materials.append(label,...choices);
+  }
   const rect=stage.getBoundingClientRect();
   objectMenu.hidden=false;
   objectMenu.style.left=T.MathUtils.clamp(e.clientX-rect.left,0,Math.max(0,stage.clientWidth-objectMenu.offsetWidth))+'px';
   objectMenu.style.top=T.MathUtils.clamp(e.clientY-rect.top,0,Math.max(0,stage.clientHeight-objectMenu.offsetHeight))+'px';
-  $('delete-object').focus({preventScroll:true});
+  (materials.querySelector('button[aria-pressed=true]')??$('delete-object')).focus({preventScroll:true});
 });
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.button!==0)return;down=[e.clientX,e.clientY];orbitMoved=false;if(draw){const p=point(e);if(p)draw.points.push(p);renderer.domElement.setPointerCapture(e.pointerId);}});
 renderer.domElement.addEventListener('pointermove',e=>{
