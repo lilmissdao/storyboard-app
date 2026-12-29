@@ -491,8 +491,30 @@ function placeShotDropLine(element,target){
   if(!target?.line){element.hidden=true;return;}
   for(const [key,value] of Object.entries(target.line))element.style[key]=value+'px';
 }
-function bindCardDrag(control,targetAt,onDrop){
+function bindCardDrag(control,targetAt,onDrop,scrollArea){
   let drag=null,preventClick=false;
+  function showTarget(x,y){
+    const target=targetAt(x,y);
+    if(drag.dropZone!==target?.element){
+      drag.dropZone?.classList.remove('asset-folder-drop');
+      drag.dropZone=target?.element;
+      drag.dropZone?.classList.add('asset-folder-drop');
+    }
+    placeShotDropLine(drag.line,target);
+  }
+  function scrollWhileDragging(){
+    const {clientX,clientY}=drag;
+    const bounds=scrollArea.getBoundingClientRect();
+    const edge=Math.min(55,bounds.height/4);
+    if(clientX>=bounds.left&&clientX<=bounds.right&&clientY>=bounds.top&&clientY<=bounds.bottom){
+      const above=Math.max(0,bounds.top+edge-clientY);
+      const below=Math.max(0,clientY-(bounds.bottom-edge));
+      const previous=scrollArea.scrollTop;
+      scrollArea.scrollTop+=Math.round((below-above)*.28);
+      if(previous!==scrollArea.scrollTop)showTarget(clientX,clientY);
+    }
+    drag.scrollFrame=requestAnimationFrame(scrollWhileDragging);
+  }
   control.addEventListener('pointerdown',event=>{
     if(event.button!==0||!event.isPrimary||event.target.closest('input,[data-no-card-drag]'))return;
     preventClick=false;
@@ -515,18 +537,17 @@ function bindCardDrag(control,targetAt,onDrop){
       document.body.append(ghost,line);
       Object.assign(drag,{ghost,line});
       cancelCardDrag=()=>finish(null);
+      if(scrollArea)drag.scrollFrame=requestAnimationFrame(scrollWhileDragging);
     }
-    const {ghost,bounds,x,y,line}=drag;
+    const {ghost,bounds,x,y}=drag;
     ghost.style.transform='translate3d('+(bounds.left+event.clientX-x)+'px,'+(bounds.top+event.clientY-y)+'px,0)';
-        const target=targetAt(event.clientX,event.clientY);
-    drag.dropZone?.classList.remove('asset-folder-drop');
-    drag.dropZone=target?.element;
-    drag.dropZone?.classList.add('asset-folder-drop');
-    placeShotDropLine(line,target);
+    drag.clientX=event.clientX;drag.clientY=event.clientY;
+    showTarget(event.clientX,event.clientY);
   });
   function finish(target){
     const active=drag;drag=null;
     if(!active)return;
+    if(active.scrollFrame)cancelAnimationFrame(active.scrollFrame);
     cancelCardDrag=null;
     active.dropZone?.classList.remove('asset-folder-drop');active.ghost?.remove();active.line?.remove();control.classList.remove('shot-dragging');
     if(active.capture.hasPointerCapture(active.id))active.capture.releasePointerCapture(active.id);
@@ -2509,12 +2530,17 @@ function manualAssets(scope,library){
 }
 function assetDropTarget(scope,x,y){
   const hovered=document.elementFromPoint(x,y);
-  const folder=hovered?.closest('[data-asset-folder]');
-  if(folder&&folder.dataset.assetFolder!=='all')return {folder:folder.dataset.assetFolder,element:folder};
-  const zone=hovered?.closest('[data-asset-grid]');
-  if(!zone)return null;
-  if(zone.dataset.assetGrid!==scope)return {folder:zone.dataset.assetGrid,element:zone.closest('.asset-section')};
-  return assetSort==='manual'?cardDropTarget(zone,x,y,'data-asset-key'):null;
+  const sidebar=hovered?.closest('.asset-folders [data-asset-folder]');
+  const section=hovered?.closest('.asset-section');
+  const zone=section?.querySelector('[data-asset-grid]');
+  const folder=sidebar?.dataset.assetFolder??zone?.dataset.assetGrid;
+  if(!folder||folder==='all')return null;
+  const slot=zone&&assetSort==='manual'?cardDropTarget(zone,x,y,'data-asset-key'):null;
+  if(folder===scope)return slot;
+  const element=sidebar??section;
+  const bounds=(sidebar??section.querySelector('h3')).getBoundingClientRect();
+  const line={left:bounds.left,top:bounds.bottom-2,width:bounds.width,height:5};
+  return {folder,element,line,...slot};
 }
 function moveAssetToFolder(key,folder){
   return editAssetLibrary(library=>{
@@ -2699,9 +2725,11 @@ function renderAssets(el){
       card.append(pick,star);cards.append(card);
       bindCardDrag(card,(x,y)=>assetDropTarget(scope,x,y),target=>{
         if(target.folder){
-          if(moveAssetToFolder(key,target.folder))renderAssets(el);
+          if(!moveAssetToFolder(key,target.folder))return;
+          if(target.id)reorderAssets(target.folder,key,target.id,target.after);
+          renderAssets(el);
         }else{reorderAssets(scope,key,target.id,target.after);drawAssets();}
-      });
+      },el);
       pick.addEventListener('keydown',event=>{
         if(assetSort!=='manual'||!event.altKey||!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key))return;
         event.preventDefault();
