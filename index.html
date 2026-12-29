@@ -71,10 +71,11 @@ footer{padding:0 6px}footer>details{border:0;padding:4px 0;margin:0}footer>detai
 .track-lane{position:relative;background:#121c29;min-width:0;border-left:1px solid #536174}
 .track-shot{position:absolute;inset-block:2px;background:#233344;border-color:#587080;border-radius:4px;font-size:11px;padding:0 2px;overflow:hidden;white-space:nowrap}.track-shot[aria-pressed=true]{background:#1c4646;color:var(--mint)}
 .track-ruler{height:21px}.track-ruler span{position:absolute;font-variant-numeric:tabular-nums;translate:-50% 0;top:2px;color:#b9c8d7;font-size:10px}
-.track-ruler span:first-child{translate:0 0}.track-ruler span:last-child{translate:-100% 0}.track-playhead{position:absolute;inset-block:0;left:min(calc(100% - 1px),calc(var(--track-label) + 1px + (100% - var(--track-label) - 1px) * var(--playhead-fraction,0)));pointer-events:none;border-left:1px solid #91f9e4;z-index:2}
+.track-ruler span:first-child{translate:0 0}.track-ruler span:last-child{translate:-100% 0}.track-playhead{position:absolute;inset-block:0;left:min(calc(100% - 1px),calc(var(--track-label) + 1px + (100% - var(--track-label) - 1px) * var(--playhead-fraction,0)));pointer-events:none}
+.track-playhead::before{content:"";position:absolute;left:0;inset-block:0;border-left:1px solid #91f9e4;z-index:2}
 .track-ruler{cursor:ew-resize;touch-action:none}
-.playhead-handle{position:absolute;top:0;left:calc(-1px + var(--handle-offset,0px));translate:-50% 0;width:28px;height:24px;pointer-events:auto;touch-action:none;cursor:ew-resize;border:0;padding:0;background:transparent}
-.playhead-handle::after{content:"";position:absolute;top:1px;inset-inline:2px;height:17px;background:var(--mint);clip-path:polygon(0 0,100% 0,100% 57%,clamp(0%,calc(50% - var(--handle-offset,0px)),100%) 100%,0 57%)}
+.playhead-handle{position:absolute;top:0;left:var(--handle-offset,0px);translate:-50% 0;width:18px;height:22px;pointer-events:auto;touch-action:none;cursor:ew-resize;border:0;padding:0;background:transparent;z-index:4}
+.playhead-handle::after{content:"";position:absolute;top:1px;left:50%;translate:-50% 0;width:13px;height:13px;background:var(--mint);clip-path:polygon(0 0,100% 0,100% 65%,50% 100%,0 65%)}
 .playhead-handle:hover::after,.playhead-handle:focus-visible::after{background:#fff}
 .playhead-handle:focus-visible{outline:1px solid #fff;outline-offset:-2px}
 .track-segment{position:absolute;top:50%;height:8px;translate:0 -50%;border-radius:4px;border:1px solid var(--rig-color);background:color-mix(in srgb,var(--rig-color) 34%,#192330);touch-action:none;cursor:grab}
@@ -2074,8 +2075,9 @@ function updateTimelinePlayhead(){
     const start=lane.offsetLeft+lane.clientLeft,end=start+lane.clientWidth;
     const left=start+scroll.scrollLeft,right=Math.min(end,scroll.clientWidth+scroll.scrollLeft);
     const position=Math.min(end-1,start+lane.clientWidth*time/duration);
-    const radius=handle.offsetWidth/2||14;
-    const center=T.MathUtils.clamp(position,left+radius,Math.max(left+radius,right-radius));
+    const radius=handle.offsetWidth/2||9;
+    // The grip can overlap the sticky labels at the start. Keep its other edge inside the scrollport.
+    const center=Math.min(position,right-radius);
     handle.hidden=position<left-1||position>right;
     handle.style.setProperty('--handle-offset',center-position+'px');
     handle.setAttribute('aria-valuenow',time.toFixed(2));
@@ -2732,8 +2734,17 @@ function endImageDrag(){
   if(!imageDrag)return;
   imageDrag=null;orbit.enabled=true;renderUI();
 }
+function sceneMeshHits(candidates){
+  const meshes=[];
+  for(const object of candidates){
+    if(!object.parent)continue;
+    object.traverseVisible(part=>{if(part.isMesh)meshes.push(part);});
+  }
+  return ray.intersectObjects(meshes,false);
+}
 function pickSceneObject(candidates=sceneAssets,maxDistance=Infinity){
-  const hits=ray.intersectObjects(candidates.filter(o=>o.parent&&o.visible),true);
+  // Editor edge lines have a distance threshold and can extend picking beyond the solid geometry.
+  const hits=sceneMeshHits(candidates);
   hits.sort((a,b)=>{
     const first=a.object.parent?.userData.ground,second=b.object.parent?.userData.ground;
     if(first&&second&&Math.abs(a.distance-b.distance)<1e-5)return second.order-first.order;
@@ -2779,10 +2790,7 @@ function pickDraggable(e){
   const guide=[...(focus?[focus]:[]),...markerHits].sort((a,b)=>a.distance-b.distance)[0];
   const object=pickSceneObject(sceneAssets,guide?.distance??Infinity);
   if(object){
-    const hit=ray.intersectObject(object,true).find(hit=>{
-      for(let part=hit.object;part&&part!==object;part=part.parent)if(!part.visible)return false;
-      return true;
-    });
+    const hit=sceneMeshHits([object])[0];
     if(hit)return {kind:'object',item:{kind:'object',object},point:hit.point};
   }
   if(!guide)return null;
