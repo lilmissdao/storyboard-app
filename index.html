@@ -448,10 +448,13 @@ const existing=replaceRig??(type==='camera'?rigs.find(r=>r.type==='camera'&&r.sh
 if(existing){existing.points=points.map(p=>v(...p));existing.shape=shape;existing.anchor=0;dirty=true;select(existing);return;}
 const r=rig(nextRigName(type),type==='light'?0xffba55:0x61dcf5,points,type);r.shot=shot();r.shape=shape;rigs.push(r);dirty=true;select(r);}
 function startPath(shape){
-const type=creatingRig||resetRig?.type||rigSelection()?.type;
-if(!type)return;
-draw={shape,points:[],type,replaceRig:resetRig,plane:rigSelection()?.points[0]?.y??1.55};
-orbit.enabled=false;gizmo.enabled=false;$('hint').textContent='Drag to draw · Escape cancels';
+const replaceRig=creatingRig?null:resetRig??rigSelection();
+const type=creatingRig||replaceRig?.type;
+if(!type||(replaceRig&&replaceRig.shot!==shot()))return;
+stopPlacement();cancelDraft();setPlaying(false);
+editingFocus=false;pickingFocus=false;
+draw={shape,points:[],type,replaceRig,plane:replaceRig?.points[0]?.y??1.55};
+orbit.enabled=false;gizmo.enabled=false;renderUI();
 }
 function resetPath(){
 cancelDraft();const r=rigSelection();resetRig=r?.shot===shot()?r:null;
@@ -1138,10 +1141,13 @@ tools.replaceChildren(
   button(isolated?'Exit isolation':'Isolate',()=>{isolated=!isolated;renderUI();}),
   ...(r?[button(r.type==='light'?'Reset light path':'Reset camera path',resetPath),button('Focus aim point',focusSelection)]:[]),
   ...(!creatingRig&&!resetRig?[button('Add light',addLight),...(rigs.some(q=>q.type==='camera'&&q.shot===shot())?[]:[button('+ Camera',()=>newRig('camera'))])]:[]),
-  ...(resetRig||creatingRig?['Pen','Line','Ellipse','Rectangle'].map(shape=>button(shape,()=>startPath(shape))):[]),
+  ...(r||creatingRig?['Pen','Line','Ellipse','Rectangle'].map(shape=>{
+    const control=button(shape==='Ellipse'?'Circle / ellipse':shape,()=>startPath(shape));
+    control.setAttribute('aria-pressed',draw?.shape===shape);return control;
+  }):[]),
   ...(creatingRig?[button('Use default path',()=>{const type=creatingRig;addRig(type,[[2,2,3],[1,2,2]]);})]:[])
 );
-$('hint').textContent=objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':'Ctrl-drag erases walls · Delete removes selection';
+$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':'Ctrl-drag erases walls · Delete removes selection';
 const inspector=$('inspector');inspector.replaceChildren();
 const objectList=section('Scene Objects','Scene Objects');
 inspector.append(objectList);
@@ -1172,7 +1178,7 @@ if(r?.shot===shot()){
 const rigPanel=r.type==='light'?'Lighting':'Camera Path';
 const group=section(rigPanel,rigPanel);group.className='group';inspector.append(group);
 if(r.type==='light')group.append(skyInspector());
-if(resetRig)group.append(number('Nodes for new paths',preferredNodes,n=>preferredNodes=countNodes(n),1,{min:2,max:48}));
+group.append(number('Nodes for new paths',preferredNodes,n=>preferredNodes=countNodes(n),1,{min:2,max:48}));
 const siblings=r.type==='light'?rigs.filter(q=>q.type==='light'&&q.shot===shot()):[r];
 for(const item of siblings){
 const entity=entitySection(item,rigPanel,item===r);entity.className='group rig-panel';
