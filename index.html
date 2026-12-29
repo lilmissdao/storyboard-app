@@ -53,6 +53,12 @@
 .asset-sort{display:grid;grid-template-columns:minmax(0,1fr) auto max-content;align-items:center;gap:5px;margin-bottom:8px}
 .asset-save-order{width:10.8em}
 .asset-save-order[data-inactive]{visibility:hidden}
+.asset-sections.gallery-collection{display:block}
+.asset-section + .asset-section{margin-top:14px}
+.asset-section h3{margin:0 0 8px;padding:6px 8px;border-bottom:1px solid var(--line);border-radius:4px;font-size:13px}
+.asset-section h3.colored-folder{box-shadow:inset 3px 0 var(--folder-color)}
+.asset-sections[data-layout=grid] .asset-section .gallery-collection{grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--thumb-width,180px)),1fr))}
+.asset-section .gallery-collection>p{grid-column:1/-1;margin:0;padding:4px 8px 8px;color:var(--muted)}
 .asset-folder-drop{outline:2px solid #ffdb3d;outline-offset:-2px}
 .asset-order-saved{background:#267749;color:white;border-color:#58be83}
 .asset-card{position:relative;min-width:0;border:1px solid var(--line);border-radius:7px;background:#182331;padding:5px;cursor:grab;touch-action:none}
@@ -461,7 +467,7 @@ function shotDropTarget(x,y){
   return cardDropTarget(zone,x,y,'data-reorder-shot',zone.dataset.shotDropZone==='timeline');
 }
 function cardDropTarget(zone,x,y,attribute,timeline=false){
-  const horizontal=timeline||zone.dataset.layout==='grid'&&getComputedStyle(zone).gridTemplateColumns.split(' ').length>1;
+  const horizontal=timeline||zone.closest('[data-layout]')?.dataset.layout==='grid'&&getComputedStyle(zone).gridTemplateColumns.split(' ').length>1;
   let nearest=null,best=Infinity;
   for(const card of zone.querySelectorAll('['+attribute+']')){
     const bounds=card.getBoundingClientRect();
@@ -2492,38 +2498,40 @@ function editAssetLibrary(edit){
 function assetsInScope(scope,library){
   return sceneAssets.filter(asset=>{
     if(!asset.parent)return false;
-    const key=assetKey(asset),folder=library.members[key];
+    const key=assetKey(asset),folder=library.members[key]??'unfiled';
     return scope==='all'||(scope==='favorites'?library.favorites.includes(key):folder===scope);
   });
 }
 function manualAssets(scope,library){
-  const ids=assetOrderDrafts.get(scope)??library.orders[scope]??[];
+  const ids=assetOrderDrafts.get(scope)??library.orders[scope]??library.orders.all??[];
   const ranks=new Map(ids.map((id,index)=>[id,index]));
-  return assetsInScope(scope,library).sort((a,b)=>(ranks.get(assetKey(a))??Infinity)-(ranks.get(assetKey(b))??Infinity));
+  return assetsInScope(scope,library).sort((a,b)=>(ranks.get(assetKey(a))??ids.length)-(ranks.get(assetKey(b))??ids.length));
 }
-function assetDropTarget(x,y){
+function assetDropTarget(scope,x,y){
   const hovered=document.elementFromPoint(x,y);
   const folder=hovered?.closest('[data-asset-folder]');
   if(folder&&folder.dataset.assetFolder!=='all')return {folder:folder.dataset.assetFolder,element:folder};
   const zone=hovered?.closest('[data-asset-grid]');
-  return zone&&assetSort==='manual'?cardDropTarget(zone,x,y,'data-asset-key'):null;
+  if(!zone)return null;
+  if(zone.dataset.assetGrid!==scope)return {folder:zone.dataset.assetGrid,element:zone.closest('.asset-section')};
+  return assetSort==='manual'?cardDropTarget(zone,x,y,'data-asset-key'):null;
 }
 function moveAssetToFolder(key,folder){
   return editAssetLibrary(library=>{
     if(folder==='favorites'){
       if(!library.favorites.includes(key))library.favorites.push(key);
-    }else if(!folder)delete library.members[key];
+    }else if(!folder||folder==='unfiled')delete library.members[key];
     else library.members[key]=folder;
   });
 }
-function reorderAssets(key,target,after){
-  const order=manualAssets(assetScope,assetLibrary()).map(assetKey);
+function reorderAssets(scope,key,target,after){
+  const order=manualAssets(scope,assetLibrary()).map(assetKey);
   const from=order.indexOf(key),anchor=order.indexOf(target);
   if(from<0||anchor<0||from===anchor)return;
   const boundary=anchor+Number(after),to=boundary-Number(from<boundary);
   if(to===from)return;
   order.splice(from,1);order.splice(to,0,key);
-  assetOrderDrafts.set(assetScope,order);
+  assetOrderDrafts.set(scope,order);
 }
 function renderAssets(el){
   releaseGalleryUrls();
@@ -2534,7 +2542,7 @@ function renderAssets(el){
   const folders=document.createElement('div');folders.className='asset-folders';browser.append(folders);
   const catalogue=document.createElement('div');browser.append(catalogue);
   const {controls,list:grid}=makeGallery('Assets');
-  grid.dataset.assetGrid='';
+  grid.classList.add('asset-sections');
   const filters=document.createElement('div');filters.className='asset-sort';
   const search=document.createElement('input');search.type='search';search.className='asset-search';
   search.value=assetQuery;
@@ -2542,7 +2550,7 @@ function renderAssets(el){
   sort.append(new Option('Custom order','manual'),new Option('Name A–Z','az'),new Option('Name Z–A','za'));sort.value=assetSort;
   const saveOrder=button('Save custom order',()=>{
     if(!editAssetLibrary(next=>{
-      next.orders[assetScope]=manualAssets(assetScope,next).map(assetKey);
+      for(const {id} of shownFolders)next.orders[id]=manualAssets(id,next).map(assetKey);
       for(const [scope,order] of assetOrderDrafts)next.orders[scope]=[...order];
     }))return;
     assetOrderDrafts.clear();
@@ -2558,6 +2566,10 @@ function renderAssets(el){
   if(referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}
   const library=assetLibrary(), visuals=new Map(), images=new Map();
   const folderOptions=[{id:'all',name:'All assets'},{id:'favorites',name:'Favorites'},...library.folders];
+  const othersFolder={id:'unfiled',name:'Others'};
+  const shownFolders=assetScope==='all'
+    ?[...folderOptions.slice(1),othersFolder]
+    :folderOptions.filter(folder=>folder.id===assetScope);
   const currentFolder=library.folders.find(folder=>folder.id===assetScope);
   const scopeName=folderOptions.find(folder=>folder.id===assetScope)?.name??'All assets';
   search.placeholder='Search '+(assetScope==='all'?'all assets':scopeName);
@@ -2601,7 +2613,7 @@ function renderAssets(el){
     if(form.hidden)return;
     const name=field.value.trim();
     if(!name||name===editingFolder?.name){hideFolderForm();return;}
-    if(folderOptions.some(folder=>folder.id!==editingFolder?.id&&assetNameOrder.compare(folder.name,name)===0)){
+    if([...folderOptions,othersFolder].some(folder=>folder.id!==editingFolder?.id&&assetNameOrder.compare(folder.name,name)===0)){
       field.setCustomValidity('A folder with this name already exists.');field.reportValidity();return;
     }
     const id=editingFolder?.id??T.MathUtils.generateUUID();
@@ -2618,7 +2630,7 @@ function renderAssets(el){
   if(currentFolder){
     const actions=document.createElement('div');actions.className='asset-folder-actions';
     actions.append(button('Rename folder',()=>showFolderForm(currentFolder)),button('Delete folder',()=>{
-      if(!window.confirm('Delete “'+currentFolder.name+'”? Its assets will still be available under All assets.'))return;
+      if(!window.confirm('Delete “'+currentFolder.name+'”? Its assets will move to Others.'))return;
       if(!editAssetLibrary(next=>{
         next.folders=next.folders.filter(folder=>folder.id!==currentFolder.id);
         delete next.orders[currentFolder.id];
@@ -2630,7 +2642,9 @@ function renderAssets(el){
     const color=document.createElement('input');color.type='color';color.value=currentFolder.color??'#405671';
     const currentButton=folders.querySelector('[aria-pressed="true"]');
     color.oninput=()=>{
-      currentButton.classList.add('colored-folder');currentButton.style.setProperty('--folder-color',color.value);
+      for(const node of [currentButton,grid.querySelector('h3')].filter(Boolean)){
+        node.classList.add('colored-folder');node.style.setProperty('--folder-color',color.value);
+      }
     };
     color.onchange=()=>editAssetLibrary(next=>{next.folders.find(folder=>folder.id===currentFolder.id).color=color.value;});
     colorLabel.append(color);actions.append(colorLabel);
@@ -2639,10 +2653,20 @@ function renderAssets(el){
   function drawAssets(){
     grid.replaceChildren();images.clear();
     const data=assetLibrary(),needle=assetQuery.trim().toLocaleLowerCase();
-    const ordered=assetSort==='manual'?manualAssets(assetScope,data):assetsInScope(assetScope,data)
+    for(const folder of shownFolders)drawAssetSection(folder,data,needle);
+  }
+  function drawAssetSection(folder,data,needle){
+    const scope=folder.id;
+    const group=document.createElement('section');group.className='asset-section';
+    const title=heading(folder.name,'h3');title.dataset.assetFolder=scope;
+    const color=data.folders.find(item=>item.id===scope)?.color;
+    if(color){title.classList.add('colored-folder');title.style.setProperty('--folder-color',color);}
+    const cards=document.createElement('div');cards.className='gallery-collection';cards.dataset.assetGrid=scope;
+    group.setAttribute('aria-label',folder.name);group.append(title,cards);grid.append(group);
+    const ordered=assetSort==='manual'?manualAssets(scope,data):assetsInScope(scope,data)
       .sort((a,b)=>(assetSort==='az'?1:-1)*assetNameOrder.compare(a.name,b.name));
     const visible=ordered.filter(asset=>asset.name.toLocaleLowerCase().includes(needle));
-    if(!visible.length)grid.append(heading(needle?'No matching assets':assetScope==='favorites'?'No favorites yet':'This folder is empty','p'));
+    if(!visible.length)cards.append(heading(needle?'No matching assets':scope==='favorites'?'No favorites yet':'No assets here yet','p'));
     for(const asset of visible){
       const key=assetKey(asset),card=document.createElement('div');
       card.className='asset-card';card.dataset.assetKey=key;
@@ -2655,26 +2679,28 @@ function renderAssets(el){
         assetReference(asset).then(blob=>{
           if(!blob||!grid.isConnected)return;
           const url=URL.createObjectURL(blob);galleryUrls.add(url);visual.url=url;
-          if(images.has(asset))images.get(asset).src=url;
+          for(const preview of images.get(asset)??[])preview.src=url;
         }).catch(()=>{});
       }
-      tile.src=visuals.get(asset).url;images.set(asset,tile);pick.prepend(tile);
+      tile.src=visuals.get(asset).url;
+      if(!images.has(asset))images.set(asset,[]);
+      images.get(asset).push(tile);pick.prepend(tile);
       const starred=data.favorites.includes(key);
       const star=button(starred?'★':'☆',()=>{
         if(editAssetLibrary(next=>{
           next.favorites=starred?next.favorites.filter(id=>id!==key):[...next.favorites,key];
         })){
           drawAssets();
-          [...grid.querySelectorAll('.asset-card')].find(item=>item.dataset.assetKey===key)?.querySelector('.asset-star').focus();
+          focusAssetCard(scope,key,'.asset-star');
         }
       });
       star.className='asset-star';star.dataset.noCardDrag='';star.setAttribute('aria-pressed',starred);
       star.setAttribute('aria-label',(starred?'Unstar ':'Star ')+asset.name);
-      card.append(pick,star);grid.append(card);
-      bindCardDrag(card,assetDropTarget,target=>{
+      card.append(pick,star);cards.append(card);
+      bindCardDrag(card,(x,y)=>assetDropTarget(scope,x,y),target=>{
         if(target.folder){
           if(moveAssetToFolder(key,target.folder))renderAssets(el);
-        }else{reorderAssets(key,target.id,target.after);drawAssets();}
+        }else{reorderAssets(scope,key,target.id,target.after);drawAssets();}
       });
       pick.addEventListener('keydown',event=>{
         if(assetSort!=='manual'||!event.altKey||!['ArrowLeft','ArrowUp','ArrowRight','ArrowDown'].includes(event.key))return;
@@ -2682,10 +2708,15 @@ function renderAssets(el){
         const direction=['ArrowLeft','ArrowUp'].includes(event.key)?-1:1;
         const neighbor=visible[visible.indexOf(asset)+direction];
         if(!neighbor)return;
-        reorderAssets(key,assetKey(neighbor),direction>0);drawAssets();
-        [...grid.querySelectorAll('.asset-card')].find(item=>item.dataset.assetKey===key)?.querySelector('.asset-tile').focus();
+        reorderAssets(scope,key,assetKey(neighbor),direction>0);drawAssets();
+        focusAssetCard(scope,key,'.asset-tile');
       });
     }
+  }
+  function focusAssetCard(scope,key,control){
+    const matches=[...grid.querySelectorAll('.asset-card')].filter(item=>item.dataset.assetKey===key);
+    const card=matches.find(item=>item.parentElement.dataset.assetGrid===scope)??matches[0];
+    card?.querySelector(control).focus();
   }
   search.oninput=()=>{assetQuery=search.value;drawAssets();};
   sort.onchange=()=>{assetSort=sort.value;saveOrder.toggleAttribute('data-inactive',assetSort!=='manual');drawAssets();};
@@ -2707,7 +2738,7 @@ function renderAssets(el){
   function showFile(blob){
     if(!reference.isConnected||tab!=='Assets')return;
     if(referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}
-    if(blob){referenceUrl=URL.createObjectURL(blob);image.src=referenceUrl;image.hidden=false;const tile=images.get(asset);if(tile)tile.src=referenceUrl;}
+    if(blob){referenceUrl=URL.createObjectURL(blob);image.src=referenceUrl;image.hidden=false;for(const tile of images.get(asset)??[])tile.src=referenceUrl;}
     message.textContent=blob?(blob.name||'Reference image'):'No appearance reference yet';
     upload.textContent=blob?'Replace image':'Upload image';
   }
