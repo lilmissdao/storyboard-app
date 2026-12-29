@@ -277,6 +277,7 @@ for(let row=0;row<8;row++)for(let col=-1;col<8;col++){
 const pavingMap=new T.CanvasTexture(tile);pavingMap.colorSpace=T.SRGBColorSpace;
 pavingMap.wrapS=pavingMap.wrapT=T.RepeatWrapping;pavingMap.repeat.set(14,14);pavingMap.anisotropy=4;
 floor.material.map=pavingMap;
+const workspaceGround=makeMaterial(0xdedbd2);
 
 const curb=box(objects,'Curb',[17,.14,.2],[0,.01,2.3],0x9d9b96);
 box(objects,'Road',[35,.08,9],[0,-.026,6.9],0x333f49);
@@ -367,7 +368,8 @@ function select(item){
   transformOpen=false;stopPlacement();editingFocus=false;selected=item;rigMoverVisible=!!rigSelection();
   cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;
   if(item?.object){
-    objectTool='resize';
+    const type=item.object.userData.buildType;
+    objectTool=isDoorOrWindow(type)||isHole(type)?'move':'resize';
     panelStates.set('Scene Objects',true);
   }
   if(rigSelection()){
@@ -391,9 +393,17 @@ function countNodes(n){return Math.max(2,Math.min(48,Math.round(n)));}
 function focusFor(r){const o=sceneAssets.find(a=>a.name===r.target&&a.parent);return o?new T.Box3().setFromObject(o).getCenter(v()):v(...r.focus);}
 function setFocus(r,p){r.target='Point';r.focus=p.toArray();dirty=true;renderUI();}
 function handleSelection(){
-gizmo.detach();gizmo.setSize(.52);for(const n of nodes){n.geometry.dispose();n.material.dispose();guides.remove(n);}nodes=[];
+gizmo.detach();gizmo.setSize(.52);gizmo.setSpace('world');gizmo.showX=gizmo.showY=gizmo.showZ=true;for(const n of nodes){n.geometry.dispose();n.material.dispose();guides.remove(n);}nodes=[];
 if(selected?.kind==='object'){
-  if(objectTool==='move'||objectTool==='rotate'){gizmo.setMode(objectTool==='move'?'translate':'rotate');gizmo.attach(selected.object);}
+  if(objectTool==='move'||objectTool==='rotate'){
+    const hole=isHole(selected.object.userData.buildType);
+    gizmo.setMode(objectTool==='move'?'translate':'rotate');
+    if(hole){
+      gizmo.setSpace('local');
+      gizmo.showZ=false;
+    }
+    gizmo.attach(selected.object);
+  }
   return;
 }
 if(editingFocus&&rigSelection()){
@@ -583,11 +593,21 @@ function makeRoof(group,style){
   mesh.name=style;mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);
   group.userData.roofMesh=mesh;
 }
+const holeTypes=['Rectangular hole','Circular hole'];
+const isHole=type=>holeTypes.includes(type);
+const isDoorOrWindow=type=>type==='Door'||type==='Window';
+function makeHole(group,circular){
+  const geometry=circular
+    ?new T.CylinderGeometry(.5,.5,.3,40).rotateX(Math.PI/2)
+    :new T.BoxGeometry(1,1,.3);
+  const material=new T.MeshBasicMaterial({color:0x687781,colorWrite:false,depthWrite:false});
+  group.add(new T.Mesh(geometry,material));
+}
 const buildItems={
-  Wall:g=>{g.userData.wallMesh=box(g,'Wall',[2,2.5,.15],[0,1.25,0],0xc5b6a0);},
-  Floor:g=>box(g,'Floor',[2,.06,2],[0,.03,0],0xa48664),
+  Wall:g=>{g.userData.wallMesh=box(g,'Wall',[2,2.5,.15],[0,1.25,0],0xc1c1bc);},
+  Floor:g=>box(g,'Floor',[2,.06,2],[0,.03,0],0xc8c7bf),
   Room:g=>{
-    box(g,'Floor',[2.15,.06,2.15],[0,.03,0],0xa48664);
+    box(g,'Floor',[2.15,.06,2.15],[0,.03,0],0xc8c7bf);
     const walls=[];
     for(const side of [-1,1]){
       for(const across of [true,false]){
@@ -600,18 +620,19 @@ const buildItems={
     g.userData.roomWalls=walls;
   },
   Door:g=>{
-    box(g,'Frame',[.98,2.15,.23],[0,1.075,0],0x574437);
-    box(g,'Door leaf',[.85,2.03,.25],[0,1.04,0],0xa47149);
-    for(const y of [.53,1.5])box(g,'Raised panel',[.59,.68,.275],[0,y,0],0xb98358);
-    for(const z of [-.161,.161])sphere(g,'Knob',[.048,.048,.048],[.33,1,z],0xeac572);
+    box(g,'Frame',[.98,2.15,.20],[0,1.075,0],0x969792);
+    box(g,'Door leaf',[.85,2.03,.23],[0,1.04,0],0xb0b0aa);
+    sphere(g,'Handle',[.027,.027,.035],[.33,1,.125],0x666963);
+    sphere(g,'Handle',[.027,.027,.035],[.33,1,-.125],0x666963);
   },
   Window:g=>{
-    for(const x of [-.555,.555])box(g,'Jamb',[.09,1.05,.23],[x,.525,0],0x647486);
-    for(const y of [.045,1.005])box(g,'Rail',[1.02,.09,.23],[0,y,0],0x647486);
-    box(g,'Mullion',[.045,.9,.23],[0,.525,0],0x647486);
-    const pane=box(g,'Glass',[1.03,.91,.04],[0,.525,0],0x83bfd7);
-    pane.material.transparent=true;pane.material.opacity=.5;pane.castShadow=false;
+    for(const x of [-.555,.555])box(g,'Jamb',[.09,1.05,.19],[x,.525,0],0xaaa9a1);
+    for(const y of [.045,1.005])box(g,'Rail',[1.02,.09,.19],[0,y,0],0xaaa9a1);
+    const pane=box(g,'Glass',[1.03,.91,.04],[0,.525,0],0xbecbd0);
+    pane.material.transparent=true;pane.material.opacity=.22;pane.castShadow=false;
   },
+  'Rectangular hole':g=>makeHole(g,false),
+  'Circular hole':g=>makeHole(g,true),
   Table:g=>{
     box(g,'Top',[1.35,.12,.74],[0,.76,0],0xa77d55);
     for(const x of [-.57,.57])for(const z of [-.27,.27])box(g,'Leg',[.09,.7,.09],[x,.35,z],0x634938);
@@ -633,7 +654,7 @@ function makeBuildItem(type,id=T.MathUtils.generateUUID()){
 }
 for(const style of roofStyles)buildItems[style]=g=>makeRoof(g,style);
 const layoutTools=['Wall','Room','Floor',...roofStyles];
-const buildCategories={Structure:['Wall','Room','Floor','Door','Window'],Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
+const buildCategories={Structure:['Wall','Room','Floor','Door','Window'],Holes:holeTypes,Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
 let buildCategory='Structure', fitRoof=false, buildSearch='';
 const wallStake=new T.Group(), startStake=new T.Group();
 const stakeMaterial=new T.MeshBasicMaterial({color:0x83f4d8,depthTest:false});
@@ -645,8 +666,8 @@ for(const stake of [wallStake,startStake]){
   mark.rotation.x=-Math.PI/2;mark.position.y=.014;
   stake.add(foot,shaft,grip,mark);stake.traverse(o=>{o.layers.set(1);o.renderOrder=12;});stake.visible=false;scene.add(stake);
 }
-const buildGrid=new T.GridHelper(34,68,0x9dc4c6,0x698e97);
-buildGrid.material.transparent=true;buildGrid.material.opacity=.48;buildGrid.position.y=.032;buildGrid.layers.set(1);
+const buildGrid=new T.GridHelper(34,68,0x8c8a81,0x96948b);
+buildGrid.material.transparent=true;buildGrid.material.opacity=.25;buildGrid.position.y=.032;buildGrid.layers.set(1);
 buildGrid.visible=false;scene.add(buildGrid);
 const buildIcons=new Map();
 let placing=null, placementGhost=null, buildStart=null, snapToGrid=true, wallCutsDirty=true;
@@ -685,7 +706,7 @@ function beginPlacement(type){
   placementGhost=model;
   model.traverse(mesh=>{
     if(!mesh.isMesh)return;
-    mesh.layers.set(1);mesh.material.transparent=true;mesh.material.opacity=.46;
+    mesh.layers.set(1);mesh.material.colorWrite=true;mesh.material.transparent=true;mesh.material.opacity=.46;
     mesh.material.depthWrite=false;mesh.castShadow=false;mesh.receiveShadow=false;
   });
   model.visible=false;scene.add(model);
@@ -710,11 +731,13 @@ function finishPlacement(target){
   if(start&&(start.distanceTo(end)<.1||placing!=='Wall'&&(Math.abs(start.x-end.x)<.1||Math.abs(start.z-end.z)<.1)))start=null;
   const [position,scale,angle]=start?layoutPlacement(placing,start,end):[end,target.scale??v(1,1,1),target.angle];
   const object=addBuildPiece(placing,position,scale,angle);
+  if(isHole(placing))object.userData.cutSide=target.cutSide;
   dirty=true;select({kind:'object',object});
 }
 function buildIcon(type){
   if(buildIcons.has(type))return buildIcons.get(type);
   const model=makeBuildItem(type);
+  if(isHole(type))model.children[0].material.colorWrite=true;
   const mini=new T.Scene();mini.background=new T.Color(0x18293a);mini.add(model);
   mini.add(new T.HemisphereLight(0xf6f9ff,0xa6a19a,2.1));
   const key=new T.DirectionalLight(0xffffff,2.3);key.position.set(4,7,4);mini.add(key);
@@ -751,7 +774,7 @@ function renderBuildTools(){
     list.replaceChildren(...types.map(type=>{
       const control=button(type,()=>beginPlacement(type));
       const icon=document.createElement('img');icon.alt='';icon.src=buildIcon(type);
-      control.prepend(icon);control.title=layoutTools.includes(type)?'Drag on the grid to draw a '+type.toLowerCase():'Click the grid to place a '+type.toLowerCase();
+      control.prepend(icon);control.title=isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+type.toLowerCase():'Click the grid to place a '+type.toLowerCase();
       control.setAttribute('aria-pressed',placing===type);return control;
     }));
     if(!types.length)list.append(heading('No matching build items','span'));
@@ -773,37 +796,83 @@ function renderBuildTools(){
 function activeBuildWalls(){
   return sceneAssets.filter(o=>o.parent).flatMap(o=>o.userData.roomWalls??(o.userData.wallMesh?[o]:[])).filter(wall=>wall.visible);
 }
+// Split a convex panel along one cutter edge, keeping both halves.
+function splitPanel(panel,a,b){
+  const inside=[],outside=[];
+  const side=p=>(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
+  for(let i=0;i<panel.length;i++){
+    const from=panel[i],to=panel[(i+1)%panel.length];
+    const start=side(from),end=side(to);
+    (start>=-1e-8?inside:outside).push(from);
+    if((start>=-1e-8)!==(end>=-1e-8)){
+      const cross=from.clone().lerp(to,T.MathUtils.clamp(start/(start-end),0,1));
+      inside.push(cross);outside.push(cross);
+    }
+  }
+  return [inside,outside];
+}
+function subtractOpening(panel,outline){
+  const pieces=[];
+  for(let i=0;i<outline.length&&panel.length>=3;i++){
+    const [inside,outside]=splitPanel(panel,outline[i],outline[(i+1)%outline.length]);
+    if(outside.length>=3&&Math.abs(T.ShapeUtils.area(outside))>1e-8)pieces.push(outside);
+    panel=inside;
+  }
+  return pieces;
+}
+function wallOpening(opening,inverse){
+  const type=opening.userData.buildType, hole=isHole(type), door=type==='Door';
+  const transform=inverse.clone().multiply(opening.matrixWorld);
+  const normal=v(0,0,1).transformDirection(transform);
+  if(Math.abs(normal.z)<.998)return null;
+  const half=hole?.5:door?.435:.54;
+  const bottom=hole?-.5:door?0:.05, top=hole?.5:door?2.08:1;
+  const halfDepth=hole?.15:.13;
+  const bounds=new T.Box3(v(-half,bottom,-halfDepth),v(half,top,halfDepth)).applyMatrix4(transform);
+  if(bounds.min.x>=1||bounds.max.x<=-1||bounds.min.y>=2.5||bounds.max.y<=0||bounds.min.z>=.075||bounds.max.z<=-.075)return null;
+  const points=type==='Circular hole'
+    ?Array.from({length:40},(_,i)=>{const angle=i*Math.PI/20;return v(.5*Math.cos(angle),.5*Math.sin(angle),0);})
+    :[v(-half,bottom,0),v(half,bottom,0),v(half,top,0),v(-half,top,0)];
+  const outline=points.map(p=>{p.applyMatrix4(transform);return new T.Vector2(p.x,p.y);});
+  if(T.ShapeUtils.isClockWise(outline))outline.reverse();
+  if(hole){
+    const positive=opening.userData.cutSide!==-1;
+    const depth=bounds.max.z-bounds.min.z;
+    return {outline,back:positive?Math.max(-.075,.075-depth):-.075,
+      front:positive?.075:Math.min(.075,-.075+depth)};
+  }
+  return {outline,back:Math.max(-.075,bounds.min.z),front:Math.min(.075,bounds.max.z)};
+}
 function updateWallCuts(){
   if(!wallCutsDirty)return;
   wallCutsDirty=false;
-  const walls=activeBuildWalls();
-  const openings=sceneAssets.filter(o=>o.parent&&['Door','Window'].includes(o.userData.buildType));
+  const openings=sceneAssets.filter(o=>o.parent&&(isHole(o.userData.buildType)||isDoorOrWindow(o.userData.buildType)));
   objects.updateMatrixWorld(true);
-  for(const wall of walls){
-    const inverse=wall.matrixWorld.clone().invert(), mesh=wall.userData.wallMesh;
-    const holes=[];
-    for(const opening of openings){
-      const transform=inverse.clone().multiply(opening.matrixWorld);
-      const normal=v(0,0,1).transformDirection(transform);
-      const door=opening.userData.buildType==='Door';
-      const cut=new T.Box3(v(door?-.435:-.54,door?0:.05,-.001),v(door?.435:.54,door?2.08:1,.001)).applyMatrix4(transform);
-      if(Math.abs(normal.z)<.998||cut.min.z>.1||cut.max.z<-.1||cut.min.x>=1||cut.max.x<=-1||cut.min.y>=2.5||cut.max.y<=0)continue;
-      holes.push([Math.max(-1,cut.min.x),Math.min(1,cut.max.x),Math.max(0,cut.min.y),Math.min(2.5,cut.max.y)]);
-    }
+  for(const wall of activeBuildWalls()){
+    const inverse=wall.matrixWorld.clone().invert(),mesh=wall.userData.wallMesh;
+    const holes=openings.map(opening=>wallOpening(opening,inverse)).filter(Boolean);
     const signature=JSON.stringify(holes);
     if(mesh.userData.cuts===signature||(!holes.length&&mesh.userData.cuts===undefined))continue;
     mesh.userData.cuts=signature;
-    const x=[...new Set([-1,1,...holes.flatMap(h=>h.slice(0,2))])].sort((a,b)=>a-b);
-    const y=[...new Set([0,2.5,...holes.flatMap(h=>h.slice(2))])].sort((a,b)=>a-b);
-    const cells=[];
-    for(let i=1;i<x.length;i++)for(let j=1;j<y.length;j++){
-      const cx=(x[i]+x[i-1])/2,cy=(y[j]+y[j-1])/2;
-      if(!holes.some(([left,right,bottom,top])=>cx>left&&cx<right&&cy>bottom&&cy<top))
-        cells.push(new T.BoxGeometry(x[i]-x[i-1],y[j]-y[j-1],.15).translate(cx,cy-1.25,0));
-    }
     mesh.geometry.dispose();
-    mesh.geometry=cells.length?mergeGeometries(cells):new T.BoxGeometry(0,0,0);
-    cells.forEach(cell=>cell.dispose());
+    if(!holes.length){mesh.geometry=new T.BoxGeometry(2,2.5,.15);continue;}
+    const layers=[...new Set([-.075,.075,...holes.flatMap(h=>[h.back,h.front])])].sort((a,b)=>a-b);
+    const wallFace=[[-1,0],[1,0],[1,2.5],[-1,2.5]].map(([x,y])=>new T.Vector2(x,y));
+    const panels=[];
+    for(let i=1;i<layers.length;i++){
+      const back=layers[i-1],front=layers[i],middle=(back+front)/2;
+      if(front-back<1e-8)continue;
+      let pieces=[wallFace];
+      for(const hole of holes){
+        if(middle>hole.back&&middle<hole.front)pieces=pieces.flatMap(panel=>subtractOpening(panel,hole.outline));
+      }
+      for(const piece of pieces){
+        const geometry=new T.ExtrudeGeometry(new T.Shape(piece),{depth:front-back,bevelEnabled:false});
+        panels.push(geometry.translate(0,-1.25,back));
+      }
+    }
+    mesh.geometry=panels.length?mergeGeometries(panels):new T.BoxGeometry(0,0,0);
+    for(const panel of panels)panel.dispose();
   }
 }
 const originalFinish=new WeakMap();
@@ -1155,24 +1224,27 @@ objectList.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object).map(o
 if(selected?.object){
   const object=selected.object;
   const properties=document.createElement('details');properties.className='group';
-  properties.open=transformOpen;
+  const type=object.userData.buildType, hole=isHole(type), fixedDepth=isDoorOrWindow(type);
+  properties.open=transformOpen||hole||fixedDepth;
   const title=heading('','summary');title.append(editableTitle(object));properties.append(title);
   properties.ontoggle=()=>{if(properties.isConnected)transformOpen=properties.open;};
   objectList.append(properties);
   for(const key of ['x','y','z'])properties.append(number('Position '+key.toUpperCase(),object.position[key],n=>object.position[key]=n));
-  properties.append(number('Turn (°)',T.MathUtils.radToDeg(object.rotation.y),n=>object.rotation.y=T.MathUtils.degToRad(n),1));
+  const turn=hole?'z':'y';
+  properties.append(number(hole?'Tilt (°)':'Turn (°)',T.MathUtils.radToDeg(object.rotation[turn]),n=>object.rotation[turn]=T.MathUtils.degToRad(n),1));
   const dimensions=objectLocalBounds(object).getSize(v());
   for(const [axis,label] of [['x','Width'],['y','Height'],['z','Depth']]){
     const unit=dimensions[axis];
-    if(unit>0)properties.append(number(label+' (m)',object.scale[axis]*unit,n=>object.scale[axis]=n/unit,.01,{min:unit*.001}));
+    if(unit>0&&!(fixedDepth&&axis==='z'))properties.append(number((hole&&axis==='z'?'Thickness':label)+' (m)',object.scale[axis]*unit,n=>object.scale[axis]=n/unit,.01,{min:unit*.001}));
   }
   const actions=document.createElement('div');actions.className='row object-tools';
-  actions.append(...[['Move','move'],['Rotate','rotate'],['Resize','resize']].map(([label,mode])=>{
+  const modes=hole?[['Move','move'],['Resize','resize']]:[['Move','move'],['Rotate','rotate'],['Resize','resize']];
+  actions.append(...modes.map(([label,mode])=>{
     const control=button(label,()=>{objectTool=mode;renderUI();});
     control.setAttribute('aria-pressed',objectTool===mode);
     return control;
   }),button('Delete',deleteSelection));
-  properties.append(actions);objectList.append(finishInspector(object));
+  properties.append(actions);if(!hole)objectList.append(finishInspector(object));
 }
 if(r?.shot===shot()){
 const rigPanel=r.type==='light'?'Lighting':'Camera Path';
@@ -1741,7 +1813,7 @@ const projectStoreKey='storyboard-projects-v1';
 let rowHeights={};
 function objectState(object){
   return {name:object.name,type:object.userData.buildType,id:object.userData.assetId,
-    geometryVersion:object.userData.buildType?2:undefined,surfaces:layersOf(object).length?layersOf(object).map(layer=>({...layer,box:{...layerBox(layer)}})):undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
+    geometryVersion:object.userData.buildType?2:undefined,cutSide:object.userData.cutSide,surfaces:layersOf(object).length?layersOf(object).map(layer=>({...layer,box:{...layerBox(layer)}})):undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
     deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
 }
 const baseObjectStates=baseSceneAssets.map(objectState);
@@ -1771,6 +1843,7 @@ try{
 const currentProject=()=>projects.items.find(p=>p.id===projects.active);
 function applyObjectState(object,state){
   object.name=state.name??object.name;
+  object.userData.cutSide=state.cutSide;
   if(state.position)object.position.fromArray(state.position);
   if(state.rotation)object.rotation.fromArray(state.rotation);
   if(state.scale)object.scale.fromArray(state.scale);
@@ -1908,7 +1981,9 @@ const ray=new T.Raycaster();ray.layers.enable(1);const pointer=new T.Vector2();
 function cast(e){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(pointer,view);}
 function point(e){cast(e);return ray.ray.intersectPlane(new T.Plane(v(0,1,0),-(draw?.plane??0)),v());}
 function placementTarget(e){
-  const location=point(e);
+  const isWindow=placing==='Window', hole=isHole(placing);
+  cast(e);
+  const location=ray.ray.intersectPlane(new T.Plane(v(0,1,0),isWindow?-1.525:0),v());
   if(fitRoof&&roofStyles.includes(placing)){
     const rooms=sceneAssets.filter(o=>o.parent&&o.userData.roomWalls);
     const room=pickSceneObject(rooms);
@@ -1917,22 +1992,21 @@ function placementTarget(e){
     return {position:room.localToWorld(v(0,bounds.max.y,0)),angle:room.rotation.y,
       scale:v(size.x/2+.1,1,size.z/2+.1)};
   }
-  if(placing==='Door'||placing==='Window'){
+  if(isDoorOrWindow(placing)||hole){
+    objects.updateMatrixWorld(true);
     const walls=activeBuildWalls();
-    const hit=ray.intersectObjects(walls,true)[0];
+    const hit=ray.intersectObjects(walls.map(wall=>wall.userData.wallMesh),false)[0];
     if(hit){
       const wall=hit.object.parent;
       const local=wall.worldToLocal(hit.point.clone());
-      const half=placing==='Door'?.49:.6;
-      const center=wall.localToWorld(v());
-      const direction=wall.localToWorld(v(1,0,0)).sub(center);
-      const halfWidth=direction.length(), worldX=local.x*halfWidth;
-      const limit=Math.max(0,halfWidth-half);
-      const x=T.MathUtils.clamp(snapToGrid?Math.round(worldX*2)/2:worldX,-limit,limit);
-      const position=center.addScaledVector(direction.normalize(),x);
-      position.y=0;
-      return {position,angle:Math.atan2(-direction.z,direction.x)};
+      const cutSide=local.z<0?-1:1;
+      local.z=0;
+      const position=wall.localToWorld(local);
+      const direction=v(1,0,0).transformDirection(wall.matrixWorld);
+      position.y-=isWindow?.525:hole?0:1.075;
+      return {position,angle:Math.atan2(-direction.z,direction.x),cutSide};
     }
+    if(hole)return null;
   }
   if(!location||Math.abs(location.x)>17||Math.abs(location.z)>17)return null;
   if(snapToGrid){
@@ -1948,6 +2022,7 @@ function placementTarget(e){
     const length=delta.dot(direction);
     location.copy(buildStart).addScaledVector(direction,step?Math.round(length/step)*step:length);
   }
+  if(isWindow)location.y-=.525;
   return {position:location,angle:0};
 }
 let down, pressedMover, wallErase=null, rightDown=null;
@@ -1986,15 +2061,37 @@ function endImageDrag(){
   imageDrag=null;orbit.enabled=true;gizmo.enabled=true;renderUI();
 }
 function pickSceneObject(candidates=sceneAssets,maxDistance=Infinity){
-  for(const hit of ray.intersectObjects(candidates.filter(o=>o.parent&&o.visible),true)){
+  const hits=ray.intersectObjects(candidates.filter(o=>o.parent&&o.visible),true);
+  let wallHit=null;
+  for(const hit of hits){
     if(hit.distance>maxDistance)break;
     let part=hit.object;
     while(part&&part!==objects&&part.visible){
-      if(candidates.includes(part))return part;
+      if(candidates.includes(part)){
+        if(!wallHit){
+          const wall=hit.object.parent;
+          if(hit.object!==wall?.userData.wallMesh)return part;
+          wallHit={wall,asset:part};
+          break;
+        }
+        if(part===wallHit.asset)break;
+        if(isHole(part.userData.buildType)){
+          const wall=wallHit.wall;
+          if(wallOpening(part,wall.matrixWorld.clone().invert()))return part;
+        }
+        if(isDoorOrWindow(part.userData.buildType)){
+          const wall=wallHit.wall;
+          const center=wall.worldToLocal(part.getWorldPosition(v()));
+          const surface=wall.worldToLocal(hit.point.clone());
+          const normal=v(0,0,1).transformDirection(wall.matrixWorld.clone().invert().multiply(part.matrixWorld));
+          if(Math.abs(center.z)<=.1&&Math.abs(surface.z)<=.075+1e-5&&Math.abs(normal.z)>=.998)return part;
+        }
+        return wallHit.asset;
+      }
       part=part.parent;
     }
   }
-  return null;
+  return wallHit?.asset??null;
 }
 function cancelWallErase(){
   if(!wallErase)return;
@@ -2229,7 +2326,7 @@ function aimPoint(r){
 const outlines=new T.Group();outlines.visible=false;scene.add(outlines);
 const outlineCache=new WeakMap();
 const outlineMaterial=new T.LineBasicMaterial({color:0xa8b4c2,transparent:true,opacity:.42});
-const buildEdgeMaterial=new T.LineBasicMaterial({color:0xbce4e1,transparent:true,opacity:.88});
+const buildEdgeMaterial=new T.LineBasicMaterial({color:0x73736e,transparent:true,opacity:.22});
 const eraseEdgeMaterial=new T.LineBasicMaterial({color:0xff665d,depthTest:false});
 function updateBuildEdges(){
   const visible=tab==='Workspace';
@@ -2248,16 +2345,22 @@ function updateBuildEdges(){
       mesh.userData.buildEdges=lines;mesh.userData.edgeSource=mesh.geometry;
     }
     if(lines){
-      lines.visible=visible;
+      lines.visible=visible&&(!mesh.userData.cuts||mesh.userData.cuts==='[]'||wallErase?.hits.has(mesh.parent));
       lines.material=wallErase?.hits.has(mesh.parent)?eraseEdgeMaterial:buildEdgeMaterial;
     }
   }
 }
+const workspaceBackground=new T.Color(0xdedbd2);
 function renderWorkspace(){
   if(tab!=='Workspace'){renderer.render(scene,view);return;}
-  const brightness=hemi.intensity;
+  const brightness=hemi.intensity,background=scene.background,groundMaterial=floor.material;
   hemi.intensity=Math.max(brightness,1.5);
-  try{renderer.render(scene,view);}finally{hemi.intensity=brightness;}
+  scene.background=workspaceBackground;
+  // Keep the pavement texture in the cinematic camera, with a plain ground in the editor.
+  floor.material=workspaceGround;
+  try{renderer.render(scene,view);}finally{
+    floor.material=groundMaterial;scene.background=background;hemi.intensity=brightness;
+  }
 }
 function drawStage(){
   if(!isolated||!selected){renderWorkspace();return;}
@@ -2351,7 +2454,8 @@ function sizeHandlePoint(bounds,axis,side){
 }
 function beginSizeEdit(object,axis,side){
   const bounds=objectLocalBounds(object), face=sizeHandlePoint(bounds,axis,side);
-  const anchorPoint=axis?sizeHandlePoint(bounds,axis,-side):bounds.min.clone();
+  const anchorPoint=isHole(object.userData.buildType)&&(axis==='z'||!axis)
+    ?bounds.getCenter(v()):axis?sizeHandlePoint(bounds,axis,-side):bounds.min.clone();
   const facePixel=stageProjection(object.localToWorld(face));
   const anchorPixel=stageProjection(object.localToWorld(anchorPoint.clone()));
   return {object,axis,anchorPoint,scale:object.scale.clone(),position:object.position.clone(),
@@ -2400,17 +2504,20 @@ for(const [axis,dimension] of [['x','width'],['y','height'],['z','depth'],[null,
 function updateSizeHandles(){
   const object=selected?.object;
   const enabled=!!(object?.parent&&objectTool==='resize'&&stage.clientWidth&&tab==='Workspace');
-  sizeOutline.visible=enabled;sizeControls.hidden=!enabled;
-  if(!enabled)return;
+  const fixedDepth=isDoorOrWindow(object?.userData.buildType);
+  const showHole=!!(object?.parent&&isHole(object.userData.buildType)&&tab==='Workspace');
+  sizeOutline.visible=enabled||showHole;sizeControls.hidden=!enabled;
+  if(!enabled&&!showHole)return;
   view.updateMatrixWorld();
   object.updateWorldMatrix(true,false);
   const bounds=objectLocalBounds(object), center=bounds.getCenter(v()), dimensions=bounds.getSize(v());
   sizeOutline.matrixAutoUpdate=false;
   sizeOutline.matrix.copy(object.matrixWorld).multiply(new T.Matrix4().compose(center,new T.Quaternion(),dimensions));
   sizeOutline.matrixWorldNeedsUpdate=true;
+  if(!enabled)return;
   for(const {control,axis,side} of sizeHandles){
     const p=stageProjection(object.localToWorld(sizeHandlePoint(bounds,axis,side)));
-    control.hidden=p.z< -1||p.z>1;
+    control.hidden=p.z< -1||p.z>1||fixedDepth&&(axis==='z'||!axis);
     control.style.left=p.x+'px';control.style.top=p.y+'px';
   }
 }
