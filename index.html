@@ -259,11 +259,7 @@ pavingMap.wrapS=pavingMap.wrapT=T.RepeatWrapping;pavingMap.repeat.set(14,14);pav
 floor.material.map=pavingMap;
 const workspaceGround=makeMaterial(0xdedbd2);
 
-const curb=box(objects,'Curb',[17,.14,.2],[0,.01,2.3],0x9d9b96);
-box(objects,'Road',[35,.08,9],[0,-.026,6.9],0x333f49);
-for(let x=-14;x<15;x+=3)box(objects,'Road marking',[1.8,.012,.07],[x,.022,5.1],0xd3c8a8);
 const grid=new T.GridHelper(34,34,0x8998a8,0x697583);grid.material.transparent=true;grid.material.opacity=.14;grid.position.y=.004;grid.layers.set(1);scene.add(grid);
-const sampleSet=objects.children.filter(o=>o!==floor);
 const shelter=new T.Group();shelter.name='Bus Shelter';objects.add(shelter);
 box(shelter,'Roof',[5,.23,2.4],[0,2.7,-.3],0x243647);
 for(const x of [-2.25,2.25])for(const z of [-1.32,.7])box(shelter,'Post',[.13,2.6,.13],[x,1.3,z],0x303844);
@@ -563,6 +559,11 @@ function makeHole(group,circular){
 const buildItems={
   Wall:g=>{g.userData.wallMesh=box(g,'Wall',[2,2.5,.15],[0,1.25,0],0xc1c1bc);},
   Floor:g=>box(g,'Floor',[2,.06,2],[0,.03,0],0xc8c7bf),
+  Street:g=>{
+    box(g,'Road',[35,.08,9],[0,-.026,0],0x333f49);
+    box(g,'Curb',[17,.14,.2],[0,.01,-4.6],0x9d9b96);
+    for(let x=-14;x<15;x+=3)box(g,'Road marking',[1.8,.012,.07],[x,.022,-1.8],0xd3c8a8);
+  },
   Room:g=>{
     box(g,'Floor',[2.15,.06,2.15],[0,.03,0],0xc8c7bf);
     const walls=[];
@@ -647,7 +648,7 @@ function syncFixture(object){
 }
 for(const style of roofStyles)buildItems[style]=g=>makeRoof(g,style);
 const layoutTools=['Wall','Room','Floor',...roofStyles];
-const buildCategories={Structure:['Wall','Room','Floor','Door','Window'],Holes:holeTypes,Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
+const buildCategories={Structure:['Wall','Room','Floor','Door','Window','Street'],Holes:holeTypes,Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
 let buildCategory='Structure', fitRoof=false, buildSearch='';
 const wallStake=new T.Group(), startStake=new T.Group();
 const stakeMaterial=new T.MeshBasicMaterial({color:0x83f4d8,depthTest:false});
@@ -1914,6 +1915,7 @@ function objectState(object){
     deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
 }
 const baseObjectStates=baseSceneAssets.map(objectState);
+const sampleStreet={id:'bus-stop-street',name:'Street',type:'Street',position:[0,0,6.9]};
 function rigState(r){return {
       id:r.id,name:r.name,type:r.type,shot:r.shot,shape:r.shape,points:r.points.map(p=>p.toArray()),
       fov:r.fov,endFov:r.endFov,power:r.power,hue:r.hue,soft:r.soft,travel:r.travel,target:r.target,
@@ -1997,7 +1999,6 @@ function loadProject(project){
   const data=project.data;buildCategory='Structure';fitRoof=false;buildSearch='';
   rowHeights={...data.rowHeights};cameraTrackOpen=false;
   Object.assign(sky,defaultSky,data.sky);
-  sampleSet.forEach(o=>{o.visible=project.sample;});
   floor.material.map=project.sample?pavingMap:null;
   floor.material.color.setHex(project.sample?0x7e8389:0x36424d);
   floor.material.needsUpdate=true;
@@ -2010,7 +2011,10 @@ function loadProject(project){
     applyObjectState(o,{...baseObjectStates[i],...data.objects?.[i]});
     sceneAssets.push(o);
   });
-  for(const saved of consolidateLegacyRooms(data.objects??[])){
+  const savedObjects=consolidateLegacyRooms(data.objects??[]);
+  // Older Bus Stop projects had a fixed road outside the saved object list.
+  if(project.sample&&!savedObjects.some(object=>object.id===sampleStreet.id))savedObjects.push(sampleStreet);
+  for(const saved of savedObjects){
     if(!Object.hasOwn(buildItems,saved.type))continue;
     const object=makeBuildItem(saved.type,saved.id);applyObjectState(object,saved);sceneAssets.push(object);
   }
