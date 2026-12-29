@@ -116,6 +116,15 @@ header{flex:none}
 .finish-controls.group>summary{padding:.3rem .45rem;background:#1b2634;border-radius:4px}
 .surface-tools{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
 .surface-tools .row{gap:4px}.surface-tools input[type=file]{display:none}
+.surface-layers{display:grid;gap:4px;margin:6px 0;max-height:177px;overflow:auto}
+.surface-layer{display:grid;grid-template-columns:minmax(0,1fr) 29px 29px;gap:4px;align-items:center}
+.surface-layer button{padding:3px;min-height:29px}
+.surface-layer .surface-select{display:flex;gap:6px;align-items:center;text-align:left;min-width:0}
+.surface-select img{width:34px;height:25px;object-fit:cover;border-radius:3px;background:#223343}
+.surface-select span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.surface-layer .surface-icon{font-size:16px;line-height:1}
+.surface-tools select{max-width:63%}
+
 .surface-status{display:block;overflow-wrap:anywhere;font-size:11px;margin:4px 0}
 .stage.is-moving-image canvas{cursor:move}.build-tabs button{padding:2px 7px;font-size:11px}
 .build-options{display:flex;gap:8px;flex-wrap:wrap}.build-options label[hidden]{display:none}
@@ -295,11 +304,11 @@ function curve(r){return r.shape==='line'?new T.CurvePath():new T.CatmullRomCurv
 function path(r){const c=curve(r);if(r.shape==='line')for(let i=1;i<r.points.length;i++)c.add(new T.LineCurve3(r.points[i-1],r.points[i]));return c;}
 const shot=()=>time>=6?1:0;
 function rigSelection(){return selected?.kind==='node'?selected.rig:selected?.kind==='rig'?selected:null;}
-function activeTab(t){stopPlacement();if(t==='Build'){if(!selected?.object)selected=null;objectTool='resize';}editingFocus=false;rigMoverVisible=false;if(t!=='Assets'&&referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;tab=t;
+function activeTab(t){transformOpen=false;stopPlacement();if(t==='Build'){if(!selected?.object)selected=null;objectTool='resize';}editingFocus=false;rigMoverVisible=false;if(t!=='Assets'&&referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;tab=t;
 if(t==='Lighting'||t==='Camera Path'){const type=t==='Lighting'?'light':'camera';const current=rigSelection();if(current?.type!==type||current.shot!==shot())selected=rigs.find(r=>r.type===type&&r.shot===shot())??null;}
 renderUI();}
 function select(item){
-  stopPlacement();editingFocus=false;selected=item;rigMoverVisible=!!rigSelection();
+  transformOpen=false;stopPlacement();editingFocus=false;selected=item;rigMoverVisible=!!rigSelection();
   if(item?.object){
     objectTool=tab==='Build'?'resize':'move';
     cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;
@@ -729,9 +738,9 @@ function applyFinish(object,finish){
     mesh.castShadow=base.castShadow&&material.opacity>=1;
   }
 }
-const surfaceMaterials=new WeakMap(), surfaceImages=new Map();
-const texturedObjects=new Set();
-let imageDrag=null, surfaceUpdates=false;
+const surfaceMaterials=new WeakMap(), surfaceCanvases=new WeakMap(), surfaceImages=new Map();
+const surfaceThumbnails=new WeakMap(), surfaceSelections=new WeakMap(), texturedObjects=new Set();
+let imageDrag=null, surfaceUpdates=false, transformOpen=false;
 
 async function decodeSurface(file){
   const url=URL.createObjectURL(file);
@@ -763,13 +772,10 @@ function chartUV(chart,point,[u,vAxis,sign]){
 }
 function configureSurface(mesh,record){
   mesh.material.onBeforeCompile=shader=>{
-    shader.uniforms.surfaceRepeat=record.repeat;
-    shader.fragmentShader='uniform bool surfaceRepeat;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
 #ifdef USE_MAP
-  if (surfaceRepeat || all(greaterThanEqual(vMapUv, vec2(0.0))) && all(lessThanEqual(vMapUv, vec2(1.0)))) {
-    vec4 surfacePixel = texture2D(map, vMapUv);
-    diffuseColor.rgb = mix(diffuseColor.rgb, surfacePixel.rgb, surfacePixel.a);
-  }
+  vec4 surfacePixel = texture2D(map, vMapUv);
+  diffuseColor.rgb = mix(diffuseColor.rgb, surfacePixel.rgb, surfacePixel.a);
 #endif`);
   };
   mesh.material.map=record.texture;
@@ -787,10 +793,32 @@ function bindSurfaceGeometry(mesh,record,chart){
   record.geometry=geometry;record.originalUV=geometry.getAttribute('uv');
   geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
 }
+const layersOf=object=>object.userData.surfaces??[];
+function selectedSurface(object){
+  const layers=layersOf(object);
+  return layers.find(layer=>layer.id===surfaceSelections.get(object))??layers.at(-1);
+}
+const layerBox=layer=>layer.box??{x:.5,y:.5,width:1,height:1};
+function arrangeAutomaticLayers(layers){
+  const automatic=layers.filter(layer=>layer.auto);
+  if(!automatic.length)return;
+  const occupied=layers.filter(layer=>!layer.auto).map(layer=>{
+    const box=layerBox(layer), half=box.width*layer.scale/2;
+    const center=box.x+layer.u;
+    return [Math.max(0,center-half),Math.min(1,center+half)];
+  }).filter(([left,right])=>right>left).sort((a,b)=>a[0]-b[0]);
+  let cursor=0, best=[0,0];
+  for(const [left,right] of [...occupied,[1,1]]){
+    if(left-cursor>best[1]-best[0])best=[cursor,left];
+    cursor=Math.max(cursor,right);
+  }
+  const [start,end]=best[1]-best[0]>.01?best:[0,1];
+  const width=(end-start)/automatic.length;
+  automatic.forEach((layer,i)=>{layer.box={x:start+(i+.5)*width,y:.5,width,height:1};});
+}
 function clearSurfaceMaps(object){
-  const id=object.userData.surface?.id;
-  if(id)surfaceImages.delete('surface:'+id);
   texturedObjects.delete(object);
+  const charts=new Set();
   for(const mesh of finishMeshes(object)){
     const record=surfaceMaterials.get(mesh);
     if(!record)continue;
@@ -798,104 +826,187 @@ function clearSurfaceMaps(object){
       if(record.originalUV)mesh.geometry.setAttribute('uv',record.originalUV);else mesh.geometry.deleteAttribute('uv');
     }
     Object.assign(mesh.material,{map:record.originalMap,onBeforeCompile:record.originalCompile,needsUpdate:true});
-    record.texture.dispose();surfaceMaterials.delete(mesh);
+    charts.add(record.root);surfaceMaterials.delete(mesh);
+  }
+  for(const root of charts){
+    surfaceCanvases.get(root)?.texture.dispose();surfaceCanvases.delete(root);
   }
 }
-function updateSurface(object,canvas){
-  const surface=object.userData.surface;
-  if(!surface)return;
+function chartAspect(object,chart){
+  const axis=['Floor',...roofStyles].includes(object.userData.buildType)?'z':'y';
+  const width=chart.root.localToWorld(v(chart.size.x,0,0)).distanceTo(chart.root.localToWorld(v()));
+  const edge=v();edge[axis]=chart.size[axis];
+  const height=chart.root.localToWorld(edge).distanceTo(chart.root.localToWorld(v()));
+  return Math.max(.001,width/Math.max(height,.00001));
+}
+function drawSurfaceLayers(record,layers,aspect){
+  const signature=JSON.stringify([aspect,layers,layers.map(layer=>surfaceImages.has(layer.id))]);
+  if(record.signature===signature)return;
+  record.signature=signature;
+  const {canvas,texture}=record;
+  const width=Math.max(256,Math.round(1536*Math.min(1,aspect)));
+  const height=Math.max(256,Math.round(1536*Math.min(1,1/aspect)));
+  if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
+  const ctx=canvas.getContext('2d');ctx.clearRect(0,0,width,height);
+  for(const layer of layers){
+    const image=surfaceImages.get(layer.id);
+    if(!image)continue;
+    const box=layerBox(layer);
+    const ratio=(image.width/image.height)/(box.width/box.height*aspect);
+    const w=width*box.width*layer.scale*(layer.fill?1:Math.min(1,ratio));
+    const h=height*box.height*layer.scale*(layer.fill?1:Math.min(1,1/ratio));
+    const x=(box.x+layer.u)*width-w/2,y=(1-box.y-layer.v)*height-h/2;
+    if(layer.repeat){
+      const pattern=ctx.createPattern(image,'repeat');
+      pattern.setTransform(new DOMMatrix().translate(x,y).scale(w/image.width,h/image.height));
+      ctx.fillStyle=pattern;ctx.fillRect(0,0,width,height);
+    }else ctx.drawImage(image,x,y,w,h);
+  }
+  texture.needsUpdate=true;
+}
+function updateSurface(object){
+  const layers=layersOf(object);
+  if(!layers.length)return;
   object.updateWorldMatrix(true,true);
+  const drawn=new Set();
   for(const mesh of finishMeshes(object)){
+    const chart=surfaceChart(object,mesh);
+    let canvasRecord=surfaceCanvases.get(chart.root);
+    if(!canvasRecord){
+      const canvas=document.createElement('canvas'), texture=new T.CanvasTexture(canvas);
+      texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+      canvasRecord={canvas,texture};surfaceCanvases.set(chart.root,canvasRecord);
+    }
+    if(!drawn.has(chart.root)){
+      drawSurfaceLayers(canvasRecord,layers,chartAspect(object,chart));drawn.add(chart.root);
+    }
     let record=surfaceMaterials.get(mesh);
     if(!record){
-      if(!canvas)continue;
-      const texture=new T.CanvasTexture(canvas);
-      texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
-      record={texture,repeat:{value:false},originalMap:mesh.material.map,originalCompile:mesh.material.onBeforeCompile};
+      record={root:chart.root,texture:canvasRecord.texture,originalMap:mesh.material.map,originalCompile:mesh.material.onBeforeCompile};
       surfaceMaterials.set(mesh,record);configureSurface(mesh,record);
     }
-    const chart=surfaceChart(object,mesh);
     bindSurfaceGeometry(mesh,record,chart);
-    const top=['Floor',...roofStyles].includes(object.userData.buildType);
-    const axis=top?'z':'y';
-    const worldWidth=chart.root.localToWorld(v(chart.size.x,0,0)).distanceTo(chart.root.localToWorld(v()));
-    const heightPoint=v();heightPoint[axis]=chart.size[axis];
-    const worldHeight=chart.root.localToWorld(heightPoint).distanceTo(chart.root.localToWorld(v()));
-    const ratio=(record.texture.image.width/record.texture.image.height)/(worldWidth/Math.max(worldHeight,.00001));
-    const width=surface.scale*(surface.fill?1:Math.min(1,ratio));
-    const height=surface.scale*(surface.fill?1:Math.min(1,1/ratio));
-    const mode=surface.repeat?T.RepeatWrapping:T.ClampToEdgeWrapping;
-    if(record.texture.wrapS!==mode){
-      record.texture.wrapS=mode;record.texture.wrapT=mode;record.texture.needsUpdate=true;
-    }
-    record.repeat.value=surface.repeat;
-    record.texture.repeat.set(1/width,1/height);
-    record.texture.offset.set(.5-(.5+surface.u)/width,.5-(.5+surface.v)/height);
   }
 }
-function setSurface(object,surface){
-  clearSurfaceMaps(object);object.userData.surface=surface?{...surface}:undefined;
-  if(!surface)return Promise.resolve();
-  const state=object.userData.surface, key='surface:'+state.id;
-  if(!surfaceImages.has(key)){
-    surfaceImages.set(key,imageReference(key).then(file=>{
+async function loadSurfaceImages(object,layers){
+  const state=layers.map(layer=>({...layer,box:layer.box?{...layer.box}:undefined}));
+  object.userData.surfaces=state;
+  const loaded=await Promise.allSettled(state.map(async({id})=>{
+    if(!surfaceImages.has(id)){
+      const file=await imageReference('surface:'+id);
       if(!file)throw new Error('Image unavailable');
-      return decodeSurface(file);
-    }).catch(error=>{surfaceImages.delete(key);throw error;}));
+      surfaceImages.set(id,await decodeSurface(file));
+    }
+  }));
+  if(object.userData.surfaces!==state||!object.parent)return;
+  if(state.length){texturedObjects.add(object);updateSurface(object);}
+  if(loaded.some(result=>result.status==='rejected'))throw new Error('Some saved surface images could not be loaded');
+}
+function textureThumbnail(image){
+  if(!surfaceThumbnails.has(image)){
+    const canvas=document.createElement('canvas'), ratio=38/Math.max(image.width,image.height);
+    canvas.width=Math.max(1,Math.round(image.width*ratio));canvas.height=Math.max(1,Math.round(image.height*ratio));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    surfaceThumbnails.set(image,canvas.toDataURL());
   }
-  return surfaceImages.get(key).then(canvas=>{
-    if(object.userData.surface!==state||!object.parent)return;
-    texturedObjects.add(object);updateSurface(object,canvas);
-  });
+  return surfaceThumbnails.get(image);
 }
 function imageTools(object){
   const panel=document.createElement('div');panel.className='surface-tools';
-  panel.append(heading('Surface image','h3'));
-  const state=object.userData.surface;
-  const file=document.createElement('input');file.type='file';file.accept='image/*';
-  const status=heading(state?.name??'','output');status.className='surface-status';status.setAttribute('aria-live','polite');
-  const choose=button(state?'Replace image':'Upload image',()=>file.click());
+  panel.append(heading('Surface images','h3'));
+  const layers=layersOf(object), state=selectedSurface(object);
+  const changed=()=>{updateSurface(object);markDirty();};
+  const file=document.createElement('input');file.type='file';file.accept='image/*';file.multiple=true;
+  const status=heading('','output');status.className='surface-status';status.setAttribute('aria-live','polite');
+  const choose=button('Add images',()=>file.click());
   panel.append(choose,file,status);
   file.onchange=async()=>{
-    const selectedFile=file.files?.[0];file.value='';
-    if(!selectedFile)return;
+    const files=Array.from(file.files??[]);file.value='';
+    if(!files.length)return;
     choose.disabled=true;
-    try{
-      const canvas=await decodeSurface(selectedFile);
-      if(!object.parent||!sceneAssets.includes(object))return;
-      const id=T.MathUtils.generateUUID(), key='surface:'+id;
-      await imageReference(key,selectedFile);
-      if(!object.parent||!sceneAssets.includes(object))return;
-      surfaceImages.set(key,Promise.resolve(canvas));
-      await setSurface(object,{id,name:selectedFile.name,fill:true,repeat:false,scale:1,u:0,v:0});
-      markDirty();renderUI();
-    }catch{status.value='Could not load or save the image.';}
-    finally{choose.disabled=false;}
+    const additions=[];
+    let failed=0;
+    for(const imageFile of files){
+      try{
+        const canvas=await decodeSurface(imageFile);
+        if(!object.parent||!sceneAssets.includes(object))return;
+        const id=T.MathUtils.generateUUID();
+        await imageReference('surface:'+id,imageFile);
+        if(!object.parent||!sceneAssets.includes(object))return;
+        surfaceImages.set(id,canvas);
+        additions.push({id,name:imageFile.name,auto:true,fill:true,repeat:false,scale:1,u:0,v:0});
+      }catch{failed++;}
+    }
+    if(additions.length){
+      object.userData.surfaces=[...layersOf(object),...additions];
+      arrangeAutomaticLayers(layersOf(object));texturedObjects.add(object);
+      surfaceSelections.set(object,additions.at(-1).id);changed();renderUI();
+    }
+    if(failed){
+      const feedback=selected?.object===object?$('inspector').querySelector('.surface-status'):status;
+      if(feedback)feedback.value=failed===1?'One image couldn’t be added.':failed+' images couldn’t be added.';
+    }
+    choose.disabled=false;
   };
   if(!state)return panel;
-  const controls=document.createElement('div');controls.className='row';
-  const move=button(objectTool==='image'?'Done moving':'Move image',()=>{objectTool=objectTool==='image'?'resize':'image';renderUI();});
-  move.setAttribute('aria-pressed',objectTool==='image');
-  controls.append(move,button('Remove image',()=>{if(objectTool==='image')objectTool='resize';setSurface(object);markDirty();renderUI();}));
-  panel.append(controls);
+  const list=document.createElement('div');list.className='surface-layers';
+  list.setAttribute('aria-label','Image layers, front to back');
+  for(const layer of [...layers].reverse()){
+    const row=document.createElement('div');row.className='surface-layer';
+    const selectLayer=button('',()=>{surfaceSelections.set(object,layer.id);renderUI();});
+    selectLayer.className='surface-select';selectLayer.title=layer.name;selectLayer.setAttribute('aria-pressed',layer===state);
+    const image=surfaceImages.get(layer.id), thumbnail=document.createElement('img');thumbnail.alt='';
+    if(image)thumbnail.src=textureThumbnail(image);
+    selectLayer.append(thumbnail,heading(layer.name,'span'));
+    const moving=objectTool==='image'&&layer===state;
+    const move=button('☝',()=>{
+      surfaceSelections.set(object,layer.id);objectTool=moving?'resize':'image';renderUI();
+    });
+    move.title=moving?'Done moving':'Move image';move.className='surface-icon';
+    move.setAttribute('aria-label',(moving?'Done moving ':'Move ')+layer.name);move.setAttribute('aria-pressed',moving);
+    const remove=button('×',()=>{
+      object.userData.surfaces=layersOf(object).filter(item=>item!==layer);
+      surfaceImages.delete(layer.id);
+      if(layer===state&&objectTool==='image')objectTool='resize';
+      if(!layersOf(object).length)clearSurfaceMaps(object);
+      changed();renderUI();
+    });
+    remove.title='Remove image';remove.className='surface-icon';remove.setAttribute('aria-label','Remove '+layer.name);
+    row.append(selectLayer,move,remove);list.append(row);
+  }
+  panel.append(list);
+  const order=heading('Layer order','label'), options=document.createElement('select');
+  options.append(new Option('Reorder…',''));
+  const index=layers.indexOf(state);
+  for(const [label,target] of [['Bring to front',layers.length-1],['Bring forward',index+1],['Send backward',index-1],['Send to back',0]]){
+    const option=new Option(label,target);option.disabled=target===index||target<0||target>=layers.length;options.append(option);
+  }
+  options.disabled=layers.length<2;
+  options.onchange=()=>{
+    if(options.value==='')return;
+    const target=+options.value;
+    const reordered=[...layersOf(object)];reordered.splice(reordered.indexOf(state),1);reordered.splice(target,0,state);
+    object.userData.surfaces=reordered;changed();renderUI();
+  };
+  order.append(options);panel.append(order);
   for(const [key,label] of [['fill','Fill'],['repeat','Repeat']]){
     const row=heading(label,'label'), input=document.createElement('input');
     input.type='checkbox';input.checked=state[key];
-    input.title=key==='fill'?'Stretch the image to the surface dimensions':'Tile the image across the surface';
+    input.title=key==='fill'?'Fill the surface with the selected image':'Tile the selected image';
     input.onchange=()=>{
-      state[key]=input.checked;
+      state.auto=false;state[key]=input.checked;
       if(key==='fill'&&input.checked){
-        Object.assign(state,{scale:1,u:0,v:0});
+        Object.assign(state,{box:{x:.5,y:.5,width:1,height:1},scale:1,u:0,v:0});
         slider.value=100;scaleValue.value='100%';
       }
-      updateSurface(object);markDirty();
+      changed();
     };
     row.append(input);panel.append(row);
   }
   const scaleRow=heading('Image scale','label'), slider=document.createElement('input'), scaleValue=document.createElement('output');
   slider.type='range';slider.min=5;slider.max=400;slider.value=Math.round(state.scale*100);
   slider.setAttribute('aria-label','Image scale');scaleValue.value=slider.value+'%';
-  slider.oninput=()=>{state.scale=+slider.value/100;scaleValue.value=slider.value+'%';updateSurface(object);markDirty();};
+  slider.oninput=()=>{state.auto=false;state.scale=+slider.value/100;scaleValue.value=slider.value+'%';changed();};
   scaleRow.append(slider,scaleValue);panel.append(scaleRow);
   return panel;
 }
@@ -938,8 +1049,13 @@ objectList.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object).map(o
 if(selected?.object){
   const object=selected.object;
   const properties=entitySection(object,'Scene Objects');properties.className='group';objectList.append(properties);
-  const transform=tab==='Build'?section('Transform','Scene Objects/Transform',false):properties;
-  if(transform!==properties)properties.append(transform);
+  const transform=tab==='Build'?document.createElement('details'):properties;
+  if(transform!==properties){
+    transform.open=transformOpen;
+    transform.append(heading('Transform','summary'));
+    transform.ontoggle=()=>{if(transform.isConnected)transformOpen=transform.open;};
+    properties.append(transform);
+  }
   for(const key of ['x','y','z'])transform.append(number('Position '+key.toUpperCase(),object.position[key],n=>object.position[key]=n));
   if(tab==='Build')transform.append(number('Turn (°)',T.MathUtils.radToDeg(object.rotation.y),n=>object.rotation.y=T.MathUtils.degToRad(n),1));
   const dimensions=objectLocalBounds(object).getSize(v());
@@ -1428,7 +1544,7 @@ const projectStoreKey='storyboard-projects-v1';
 let rowHeights={};
 function objectState(object){
   return {name:object.name,type:object.userData.buildType,id:object.userData.assetId,
-    geometryVersion:object.userData.buildType?2:undefined,surface:object.userData.surface?{...object.userData.surface}:undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
+    geometryVersion:object.userData.buildType?2:undefined,surfaces:layersOf(object).length?layersOf(object).map(layer=>({...layer,box:{...layerBox(layer)}})):undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
     deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
 }
 const baseObjectStates=baseSceneAssets.map(objectState);
@@ -1466,7 +1582,11 @@ function applyObjectState(object,state){
   object.userData.roomWalls?.forEach(w=>{w.visible=!state.removedWalls?.includes(w.userData.roomSide);});
   if(state.finish||object.userData.finish)applyFinish(object,state.finish);
   if(state.deleted)object.removeFromParent();else objects.add(object);
-  if(state.surface||object.userData.surface)setSurface(object,state.surface).catch(()=>{
+  const old=state.surface;
+  const layers=state.surfaces??(old?[{...old,auto:old.fill&&!old.repeat&&old.scale===1&&old.u===0&&old.v===0}]:[]);
+  loadSurfaceImages(object,layers).then(()=>{
+    if(layers.length&&selected?.object===object&&!imageDrag)renderUI();
+  }).catch(()=>{
     if(object.parent)$('status').textContent='A saved surface image could not be loaded';
   });
 }
@@ -1499,7 +1619,7 @@ function consolidateLegacyRooms(savedObjects){
   return result;
 }
 function loadProject(project){
-  stopPlacement();cancelDraft();gizmo.detach();orbit.reset();resetRig=null;creatingRig=false;pickingFocus=false;
+  transformOpen=false;stopPlacement();cancelDraft();gizmo.detach();orbit.reset();resetRig=null;creatingRig=false;pickingFocus=false;
   editingFocus=false;rigMoverVisible=false;isolated=false;assetSelection=null;currentSkyPreset='';
   setPlaying(false);time=0;$('scrub').value=0;
   const data=project.data;buildCategory='Structure';fitRoof=false;buildSearch='';
@@ -1510,10 +1630,10 @@ function loadProject(project){
   floor.material.color.setHex(project.sample?0x7e8389:0x36424d);
   floor.material.needsUpdate=true;
   for(const object of sceneAssets){
-    if(object.userData.surface){clearSurfaceMaps(object);object.userData.surface=undefined;}
+    if(layersOf(object).length){clearSurfaceMaps(object);object.userData.surfaces=[];}
     if(object.userData.buildType)disposeBuildItem(object);else object.removeFromParent();
   }
-  sceneAssets.length=0;
+  surfaceImages.clear();sceneAssets.length=0;
   if(project.sample)baseSceneAssets.forEach((o,i)=>{
     applyObjectState(o,{...baseObjectStates[i],...data.objects?.[i]});
     sceneAssets.push(o);
@@ -1637,7 +1757,7 @@ function placementTarget(e){
 let down, pressedMover, wallErase=null, rightDown=null;
 const objectMenu=$('object-menu');
 function beginImageDrag(e){
-  const object=selected?.object, state=object?.userData.surface;
+  const object=selected?.object, state=object&&selectedSurface(object);
   if(objectTool!=='image'||!state||e.ctrlKey)return false;
   cast(e);
   const meshes=finishMeshes(object).filter(mesh=>mesh.parent?.visible&&surfaceMaterials.has(mesh));
@@ -1655,6 +1775,7 @@ function beginImageDrag(e){
 }
 function dragSurfaceImage(e){
   const {object,state,chart,axes,plane,start,y,u,v:offsetY,scale,scaling}=imageDrag;
+  state.auto=false;
   if(scaling)state.scale=T.MathUtils.clamp(scale*Math.exp((y-e.clientY)/140),.05,4);
   else{
     cast(e);const point=ray.ray.intersectPlane(plane,v());
