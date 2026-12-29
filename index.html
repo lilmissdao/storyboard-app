@@ -22,7 +22,10 @@ nav button{border:0;border-radius:0;background:transparent;padding:12px 9px}nav 
 
 aside{padding:4px;border:0;background:var(--bg)}.toolbar{top:7px;left:7px;right:7px;gap:5px}.toolbar button{background:#101925e8;padding:.35rem .48rem;font-size:12px}.hint{font-size:11px;bottom:6px;padding:.25rem .45rem}
 #editor-preview{margin:0;padding:0;overflow:hidden}#editor-preview summary{padding:6px 8px}
-.preview-actions{padding:7px 8px}
+.preview-actions{display:flex;flex-wrap:wrap;gap:6px;padding:7px 8px}
+#shot-export-dialog progress{display:block;width:100%;accent-color:var(--mint);margin:12px 0}
+#shot-export-dialog .row{justify-content:flex-end}
+#shot-export-download{color:var(--mint)}
 #editor-preview[open] summary:after{content:'● Live';float:right;color:var(--mint);font-size:11px}
 #inspector details{background:#111a26}#inspector .group>summary{padding:.3rem .45rem;background:#1b2634;border-radius:4px}
 #inspector .rig-panel{border-color:var(--rig-color);padding:4px}
@@ -93,8 +96,8 @@ header{flex:none}
 .project-current span{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:#a4c9c3}
 .project-current strong{max-width:24ch;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mint)}
 .project-actions{display:flex;gap:5px}
-#projects-dialog{width:min(440px,calc(100% - 24px));border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);padding:16px}
-#projects-dialog::backdrop{background:#0009}#projects-list{display:grid;gap:4px;max-height:200px;overflow:auto}
+#projects-dialog,#shot-export-dialog{width:min(440px,calc(100% - 24px));border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);padding:16px}
+#projects-dialog::backdrop,#shot-export-dialog::backdrop{background:#0009}#projects-list{display:grid;gap:4px;max-height:200px;overflow:auto}
 #projects-dialog form{margin:12px 0}#projects-dialog input{min-width:0;flex:1}#project-feedback{min-height:1em;color:var(--mint)}
 .build-catalog{position:absolute;z-index:2;left:8px;right:8px;bottom:8px;border:1px solid #465d72;padding:6px 8px;background:#101c2af5;border-radius:8px}
 .build-catalog header{justify-content:space-between;gap:6px;min-height:0;padding:0 0 5px;background:none;border:none}
@@ -184,6 +187,12 @@ header{flex:none}
   <form id="new-project" class="row"><input id="new-project-name" aria-label="New project name" placeholder="New project name" required maxlength="60"><button class="primary">Create new</button></form>
   <div id="project-feedback" role="status"></div>
 </dialog>
+<dialog id="shot-export-dialog" aria-labelledby="shot-export-title">
+  <h2 id="shot-export-title">Export shot video</h2>
+  <p id="shot-export-status" role="status"></p>
+  <progress id="shot-export-progress" aria-label="Video export progress"></progress>
+  <div class="row"><a id="shot-export-download" hidden></a><button id="shot-export-close" type="button">Cancel</button></div>
+</dialog>
 <main id="editor">
   <section class="stage" id="stage"><div class="toolbar" id="tools"></div><button class="snapshot-button" id="capture-screenshot" aria-label="Take workspace screenshot" title="Take workspace screenshot"><span class="snapshot-camera" aria-hidden="true"></span></button><figure class="snapshot-toast" id="snapshot-toast" hidden><img alt="Screenshot captured"></figure><div class="stage-labels" id="stage-labels" aria-hidden="true"></div><div class="hint" id="hint"></div><div id="size-controls" hidden></div><div id="build-tools" hidden></div>
   <div class="view-pan" role="group" aria-label="Pan workspace view">
@@ -195,7 +204,7 @@ header{flex:none}
   <div id="object-menu" class="build-menu" hidden><div id="ground-material-menu" hidden></div><button id="duplicate-object" hidden>Duplicate</button><button id="delete-object">Delete</button></div></section>
   <div class="splitter" id="inspector-divider" role="separator" tabindex="0" aria-label="Resize inspector" aria-controls="inspector-panel" aria-orientation="vertical"></div>
   <aside id="inspector-panel" aria-label="Inspector">
-    <details id="editor-preview" open><summary>Render Preview</summary><canvas id="preview"></canvas><div class="preview-actions"><button id="save-camera-frame" type="button">Save camera frame</button></div></details>
+    <details id="editor-preview" open><summary>Render Preview</summary><canvas id="preview"></canvas><div class="preview-actions" id="preview-actions"><button id="save-camera-frame" type="button">Save camera frame</button><button id="export-shot-video" type="button">Export shot video</button></div></details>
     <div id="inspector"></div>
   </aside>
   <div class="splitter" id="timeline-divider" role="separator" tabindex="0" aria-label="Resize timeline" aria-controls="timeline" aria-orientation="horizontal"></div>
@@ -1418,7 +1427,7 @@ function finishInspector(object){
 function renderUI(){
 wallCutsDirty=true;surfaceUpdates=true;stage.classList.toggle('is-moving-image',objectTool==='image'&&!!selected?.object);
 const tabs=['Workspace','Storyboard','Assets','Screenshots'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
-if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').insertBefore(preview.domElement,$('editor-preview').querySelector('.preview-actions'));
+if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').append(preview.domElement,$('preview-actions'));
 const editing=tab==='Workspace';renderBuildTools();$('editor').classList.toggle('alternate',!editing);
 if(editing){
 const r=rigSelection(), tools=$('tools');
@@ -1869,7 +1878,7 @@ function renderAlt(){
   const list=document.createElement('div');list.className='shot-list';layout.append(list);
   const screen=section('Render Preview','Storyboard/Preview');screen.className='storyboard-preview';
   screen.querySelector('summary').id='storyboard-preview-title';
-  screen.append(preview.domElement);layout.append(screen);
+  screen.append(preview.domElement,$('preview-actions'));layout.append(screen);
   for(const [index,[title,start]] of [['Shot 1 · Bus stop',0],['Shot 2 · Reverse angle',6]].entries()){
     const control=button(title,()=>seek(start));control.dataset.storyboardShot=index;
     control.prepend(thumbnail(start));list.append(control);
@@ -1993,6 +2002,105 @@ $('save-camera-frame').onclick=()=>{
   const t=time;
   saveSnapshot($('save-camera-frame'),()=>cameraSnapshot(t),'Shot '+(shot()+1)+' frame '+t.toFixed(2)+' s');
 };
+const exportDialog=$('shot-export-dialog'), exportStatus=$('shot-export-status');
+const exportProgress=$('shot-export-progress'), exportDownload=$('shot-export-download');
+const exportClose=$('shot-export-close');
+const exportSpecs={width:1280,height:720,frameRate:24,bitrate:5_000_000};
+let shotExport=null,shotVideoUrl=null;
+function stopShotExport(){
+  if(shotExport){
+    shotExport.abort();
+    exportStatus.textContent='Canceling export…';
+    exportClose.disabled=true;
+  }else exportDialog.close();
+}
+exportClose.onclick=stopShotExport;
+exportDialog.addEventListener('cancel',event=>{event.preventDefault();stopShotExport();});
+exportDialog.addEventListener('close',()=>{
+  if(shotVideoUrl)URL.revokeObjectURL(shotVideoUrl);
+  shotVideoUrl=null;exportDownload.removeAttribute('href');
+});
+function nextExportPaint(){return new Promise(resolve=>requestAnimationFrame(resolve));}
+async function renderShotVideo(media,format,rig,signal){
+  const {frameRate,bitrate}=exportSpecs;
+  const target=new media.BufferTarget();
+  const output=new media.Output({format:format.container,target});
+  const source=new media.CanvasSource(preview.domElement,{codec:format.codec,bitrate});
+  output.addVideoTrack(source,{frameRate});
+  const frameCount=Math.round(shotLength(rig)*frameRate),start=shotOrigin(rig);
+  exportProgress.max=frameCount;exportProgress.value=0;
+  exportStatus.textContent='Rendering Shot '+(rig.shot+1)+' · '+format.extension.toUpperCase();
+  try{
+    await output.start();
+    for(let index=0;index<frameCount;index++){
+      signal.throwIfAborted();
+      const timestamp=index/frameRate;
+      evaluate(start+timestamp);cleanPreview();
+      await source.add(timestamp,1/frameRate);
+      exportProgress.value=index+1;
+      if(index%4===3)await nextExportPaint();
+    }
+    signal.throwIfAborted();
+    exportStatus.textContent='Finishing video…';
+    await output.finalize();
+    signal.throwIfAborted();
+    if(!target.buffer?.byteLength)throw new Error('Empty video');
+    return new Blob([target.buffer],{type:'video/'+format.extension});
+  }finally{
+    if(!['finalized','finalizing','canceled'].includes(output.state))await output.cancel();
+  }
+}
+async function exportShotVideo(){
+  if(shotExport)return;
+  const rig=rigs.find(r=>r.type==='camera'&&r.shot===shot());
+  const job=new AbortController();
+  shotExport=job;
+  setPlaying(false);
+  exportDownload.hidden=true;exportProgress.hidden=false;exportProgress.removeAttribute('value');
+  exportClose.textContent='Cancel';exportClose.disabled=false;
+  exportStatus.textContent='Preparing video encoder…';
+  exportDialog.showModal();
+  const size=preview.getSize(new T.Vector2()),ratio=preview.getPixelRatio();
+  try{
+    if(!rig)throw new Error('Add a camera to the current shot to export a video.');
+    const media=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.46.0/dist/bundles/mediabunny.mjs')
+      .catch(()=>{throw new Error('Could not load the video encoder. Try again when you’re online.');});
+    job.signal.throwIfAborted();
+    const formats=[
+      {extension:'mp4',codec:'avc',container:new media.Mp4OutputFormat({fastStart:'in-memory'})},
+      {extension:'webm',codec:'vp9',container:new media.WebMOutputFormat()},
+      {extension:'webm',codec:'vp8',container:new media.WebMOutputFormat()}
+    ];
+    updateSceneSurfaces();
+    preview.setPixelRatio(1);preview.setSize(exportSpecs.width,exportSpecs.height,false);
+    for(const format of formats){
+      job.signal.throwIfAborted();
+      if(!await media.canEncodeVideo(format.codec,exportSpecs))continue;
+      let blob;
+      try{blob=await renderShotVideo(media,format,rig,job.signal);}
+      catch(error){if(job.signal.aborted)throw error;console.warn('Shot video encoding failed',error);continue;}
+      shotVideoUrl=URL.createObjectURL(blob);
+      exportDownload.href=shotVideoUrl;
+      exportDownload.download='Shot '+(rig.shot+1)+' reference.'+format.extension;
+      exportDownload.textContent='Download '+format.extension.toUpperCase();
+      exportDownload.hidden=false;
+      exportStatus.textContent='Shot '+(rig.shot+1)+' is ready · '+shotLength(rig)+' s · 720p';
+      return;
+    }
+    throw new Error('This browser could not encode the shot. Try using a current Chrome, Edge, or Safari browser.');
+  }catch(error){
+    if(job.signal.aborted)exportDialog.close();
+    else exportStatus.textContent=error.message;
+  }finally{
+    const width=preview.domElement.clientWidth;
+    preview.setSize(width||size.x,width?width*9/16:size.y,false);preview.setPixelRatio(ratio);
+    shotExport=null;
+    evaluate(time);cleanPreview();
+    exportProgress.hidden=true;exportClose.textContent='Close';exportClose.disabled=false;
+    if(!exportDownload.hidden)exportDownload.focus({preventScroll:true});
+  }
+}
+$('export-shot-video').onclick=exportShotVideo;
 let assetSelection=null;
 let referenceUrl=null;
 let referenceDatabase;
@@ -2575,6 +2683,7 @@ if(tab==='Workspace'){
 }
 });
 renderer.domElement.addEventListener('dblclick',()=>{isolated=!isolated;renderUI();});window.addEventListener('keydown',e=>{
+if(exportDialog.open)return;
 if(e.key==='Escape'&&!$('projects-dialog').open){
 const activeTool=sceneDrag||sizeDrag||objectTool==='image'||placing||draw||creatingRig||pickingFocus||editingFocus||isolated||!objectMenu.hidden;
 down=null;finishSceneDrag(true);finishSizeDrag(true);if(objectTool==='image')objectTool='direct';endImageDrag();objectMenu.hidden=true;stopPlacement();editingFocus=false;cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;isolated=false;if(activeTool)renderUI();else select(null);return;}
@@ -2681,7 +2790,7 @@ const catalogResize=new ResizeObserver(([entry])=>{
   if(entry.target.offsetHeight)stage.style.setProperty('--catalog-height',entry.target.offsetHeight+'px');
 });
 catalogResize.observe($('build-tools'));
-const size=new ResizeObserver(()=>{if(stage.clientWidth&&stage.clientHeight){renderer.setSize(stage.clientWidth,stage.clientHeight,false);view.aspect=stage.clientWidth/stage.clientHeight;view.updateProjectionMatrix();}const canvas=$('preview');if(canvas.clientWidth)preview.setSize(canvas.clientWidth,canvas.clientWidth*9/16,false);});size.observe(stage);size.observe($('preview'));
+const size=new ResizeObserver(()=>{if(stage.clientWidth&&stage.clientHeight){renderer.setSize(stage.clientWidth,stage.clientHeight,false);view.aspect=stage.clientWidth/stage.clientHeight;view.updateProjectionMatrix();}const canvas=$('preview');if(canvas.clientWidth&&!shotExport)preview.setSize(canvas.clientWidth,canvas.clientWidth*9/16,false);});size.observe(stage);size.observe($('preview'));
 let lastLines=new WeakMap();
 const rotationOffset=new T.Quaternion(),forward=v(0,0,1);
 function aimPoint(r){
@@ -2980,7 +3089,7 @@ function updateSceneSurfaces(){
   surfaceUpdates=false;
   for(const object of texturedObjects)if(object.parent)updateSurface(object);
 }
-function frame(now){requestAnimationFrame(frame);if(playing){seek(Math.min(8,time+Math.min(.05,(now-previous)/1000)));if(time>=8)setPlaying(false);}previous=now;$('clock').value=time.toFixed(2)+' / 8.00 s';
+function frame(now){requestAnimationFrame(frame);if(shotExport){previous=now;return;}if(playing){seek(Math.min(8,time+Math.min(.05,(now-previous)/1000)));if(time>=8)setPlaying(false);}previous=now;$('clock').value=time.toFixed(2)+' / 8.00 s';
 updateSceneSurfaces();
 evaluate(time);const owner=rigSelection();nodes.forEach((node,i)=>{const point=owner?.points[i];node.visible=!!point&&owner.shot===shot();if(point)node.position.copy(point);});
 focusMarker.visible=!!owner&&owner.shot===shot();aimGuide.visible=focusMarker.visible&&editingFocus;
