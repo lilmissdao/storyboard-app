@@ -102,15 +102,23 @@ header{flex:none}
 .build-items button[aria-pressed=true]{background:#234354;box-shadow:inset 0 -2px var(--mint)}
 .build-items img{width:60px;height:41px;object-fit:contain;border-radius:3px}
 .build-catalog label{margin:0;justify-content:flex-start;font-size:11px}
-.stage.is-building .hint{bottom:110px;pointer-events:none}
+.stage.is-building .hint{bottom:calc(var(--catalog-height, 108px) + 14px);pointer-events:none}
 .stage.is-placing canvas{cursor:crosshair}
 #size-controls{position:absolute;inset:0;pointer-events:none;z-index:1}
 .size-handle{position:absolute;translate:-50% -50%;pointer-events:auto;border:2px solid #073438;border-radius:3px;background:#72f3dd;color:#082b2b;width:16px;height:16px;padding:0;cursor:move}
 .size-handle.uniform{background:#f5ca77;border-radius:50%}
 .size-handle:hover,.size-handle:focus-visible{background:white;border-color:#082b2b}
 .object-tools{margin:.45rem 0}
-.build-tabs{display:flex;gap:4px}.build-tabs button{padding:2px 7px;font-size:11px}
-.build-options{display:flex;gap:8px;flex-wrap:wrap}
+.build-tabs{display:flex;gap:4px}
+.build-catalog header{justify-content:flex-start}
+.build-catalog .build-options{margin-left:auto}
+.catalog-search{width:clamp(105px,17vw,220px);min-width:0;border:1px solid var(--line);border-radius:5px;background:#18293a;padding:4px 7px;font-size:12px}
+.finish-controls.group>summary{padding:.3rem .45rem;background:#1b2634;border-radius:4px}
+.surface-tools{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.surface-tools .row{gap:4px}.surface-tools input[type=file]{display:none}
+.surface-status{display:block;overflow-wrap:anywhere;font-size:11px;margin:4px 0}
+.stage.is-moving-image canvas{cursor:move}.build-tabs button{padding:2px 7px;font-size:11px}
+.build-options{display:flex;gap:8px;flex-wrap:wrap}.build-options label[hidden]{display:none}
 .build-menu{position:absolute;z-index:6;background:#122031;border:1px solid #526677;border-radius:7px;padding:5px}
 .build-menu button{display:block;width:100%;text-align:left}
 .stage.is-erasing canvas{cursor:crosshair}
@@ -308,7 +316,7 @@ const r=rigSelection();
 if(selected.kind==='node'&&r.points.length>2){r.points.splice(selected.index,1);r.anchor=0;dirty=true;select(r);return;}
 if(selected.kind==='node'){$('status').textContent='A path needs at least two points';return;}
 if(r){removeRig(r);dirty=true;select(rigs.find(q=>q.shot===shot()&&q.type===r.type)??null);return;}
-if(selected.object){selected.object.removeFromParent();dirty=true;select(null);}
+if(selected.object){clearSurfaceMaps(selected.object);selected.object.removeFromParent();dirty=true;select(null);}
 }
 function cancelDraft(){draw=null;draftPreview([]);orbit.enabled=true;gizmo.enabled=true;}
 function resample(c,count){return Array.from({length:count},(_,i)=>c.getPointAt(i/(count-1)));}
@@ -318,7 +326,7 @@ function setFocus(r,p){r.target='Point';r.focus=p.toArray();dirty=true;renderUI(
 function handleSelection(){
 gizmo.detach();gizmo.setSize(.52);for(const n of nodes){n.geometry.dispose();n.material.dispose();guides.remove(n);}nodes=[];
 if(selected?.kind==='object'){
-  if(objectTool!=='resize'){gizmo.setMode(objectTool==='move'?'translate':'rotate');gizmo.attach(selected.object);}
+  if(objectTool==='move'||objectTool==='rotate'){gizmo.setMode(objectTool==='move'?'translate':'rotate');gizmo.attach(selected.object);}
   return;
 }
 if(editingFocus&&rigSelection()){
@@ -334,7 +342,7 @@ if(selected.kind==='node'){
 }
 anchor.quaternion.identity();gizmo.setMode('translate');gizmo.attach(anchor);
 }
-function showSave(){if(dirty)wallCutsDirty=true;$('status').textContent=dirty?'Unsaved changes':'';}
+function showSave(){if(dirty){wallCutsDirty=true;surfaceUpdates=true;}$('status').textContent=dirty?'Unsaved changes':'';}
 function addRig(type,points,shape='curve',replaceRig=null){
 const existing=replaceRig??(type==='camera'?rigs.find(r=>r.type==='camera'&&r.shot===shot()):null);
 if(existing){existing.points=points.map(p=>v(...p));existing.shape=shape;existing.anchor=0;dirty=true;select(existing);return;}
@@ -521,7 +529,7 @@ function makeBuildItem(type,id=T.MathUtils.generateUUID()){
 for(const style of roofStyles)buildItems[style]=g=>makeRoof(g,style);
 const layoutTools=['Wall','Room','Floor',...roofStyles];
 const buildCategories={Structure:['Wall','Room','Floor','Door','Window'],Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
-let buildCategory='Structure', fitRoof=false;
+let buildCategory='Structure', fitRoof=false, buildSearch='';
 const wallStake=new T.Group(), startStake=new T.Group();
 const stakeMaterial=new T.MeshBasicMaterial({color:0x83f4d8,depthTest:false});
 for(const stake of [wallStake,startStake]){
@@ -624,27 +632,37 @@ function renderBuildTools(){
   const bar=document.createElement('header');bar.append(heading('Build catalog'));
   const categories=document.createElement('div');categories.className='build-tabs';
   for(const name of Object.keys(buildCategories)){
-    const control=button(name,()=>{stopPlacement();buildCategory=name;renderUI();});
-    control.setAttribute('aria-pressed',buildCategory===name);categories.append(control);
+    const control=button(name,()=>{stopPlacement();buildCategory=name;buildSearch='';renderUI();});
+    control.setAttribute('aria-pressed',!buildSearch&&buildCategory===name);categories.append(control);
   }
   bar.append(categories);
+  const search=document.createElement('input');search.type='search';search.className='catalog-search';
+  search.placeholder='Search build items';search.setAttribute('aria-label','Search build items');search.value=buildSearch;
+  bar.append(search);
   const list=document.createElement('div');list.className='build-items';
-  for(const type of buildCategories[buildCategory]){
-    const control=button(type,()=>beginPlacement(type));
-    const icon=document.createElement('img');icon.alt='';icon.src=buildIcon(type);
-    control.prepend(icon);control.title=layoutTools.includes(type)?'Drag on the grid to draw a '+type.toLowerCase():'Click the grid to place a '+type.toLowerCase();
-    control.setAttribute('aria-pressed',placing===type);list.append(control);
+  function updateResults(){
+    const query=buildSearch.trim().toLowerCase();
+    const types=query?Object.keys(buildItems).filter(type=>type.toLowerCase().includes(query)):buildCategories[buildCategory];
+    list.replaceChildren(...types.map(type=>{
+      const control=button(type,()=>beginPlacement(type));
+      const icon=document.createElement('img');icon.alt='';icon.src=buildIcon(type);
+      control.prepend(icon);control.title=layoutTools.includes(type)?'Drag on the grid to draw a '+type.toLowerCase():'Click the grid to place a '+type.toLowerCase();
+      control.setAttribute('aria-pressed',placing===type);return control;
+    }));
+    if(!types.length)list.append(heading('No matching build items','span'));
+    for(const control of categories.children)control.setAttribute('aria-pressed',!query&&control.textContent===buildCategory);
+    fit.hidden=!types.some(type=>roofStyles.includes(type));
   }
+  search.oninput=()=>{buildSearch=search.value;updateResults();};
   const snap=heading('Snap to ½ m grid','label');
   const input=document.createElement('input');input.type='checkbox';input.checked=snapToGrid;
   input.onchange=()=>{snapToGrid=input.checked;};
   snap.prepend(input);
   const options=document.createElement('div');options.className='build-options';options.append(snap);
-  if(buildCategory==='Roofs'){
-    const fit=heading('Fit roof to room','label'), toggle=document.createElement('input');
-    toggle.type='checkbox';toggle.checked=fitRoof;toggle.onchange=()=>{fitRoof=toggle.checked;};
-    fit.prepend(toggle);options.append(fit);
-  }
+  const fit=heading('Fit roof to room','label'), toggle=document.createElement('input');
+  toggle.type='checkbox';toggle.checked=fitRoof;toggle.onchange=()=>{fitRoof=toggle.checked;};
+  fit.prepend(toggle);options.append(fit);
+  updateResults();
   bar.append(options);panel.append(bar,list);
 }
 function activeBuildWalls(){
@@ -711,9 +729,179 @@ function applyFinish(object,finish){
     mesh.castShadow=base.castShadow&&material.opacity>=1;
   }
 }
+const surfaceMaterials=new WeakMap(), surfaceImages=new Map();
+const texturedObjects=new Set();
+let imageDrag=null, surfaceUpdates=false;
+
+async function decodeSurface(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const image=new Image();image.src=url;await image.decode();
+    const ratio=Math.min(1,2048/Math.max(image.naturalWidth,image.naturalHeight));
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*ratio));
+    canvas.height=Math.max(1,Math.round(image.naturalHeight*ratio));
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+    return canvas;
+  }finally{URL.revokeObjectURL(url);}
+}
+function surfaceChart(object,mesh){
+  const root=object.userData.roomWalls?mesh.parent:object;
+  const bounds=objectLocalBounds(root), size=bounds.getSize(v());
+  const matrix=root.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+  return {root,bounds,size,matrix,normalMatrix:new T.Matrix3().getNormalMatrix(matrix)};
+}
+function surfaceAxes(normal){
+  const x=Math.abs(normal.x),y=Math.abs(normal.y),z=Math.abs(normal.z);
+  if(z>=x&&z>=y)return ['x','y',Math.sign(normal.z)||1];
+  return y>=x?['x','z',-Math.sign(normal.y)||1]:['z','y',-Math.sign(normal.x)||1];
+}
+function chartUV(chart,point,[u,vAxis,sign]){
+  const x=(point[u]-chart.bounds.min[u])/Math.max(chart.size[u],.00001);
+  const y=(point[vAxis]-chart.bounds.min[vAxis])/Math.max(chart.size[vAxis],.00001);
+  return new T.Vector2(sign>0?x:1-x,y);
+}
+function configureSurface(mesh,record){
+  mesh.material.onBeforeCompile=shader=>{
+    shader.uniforms.surfaceRepeat=record.repeat;
+    shader.fragmentShader='uniform bool surfaceRepeat;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  if (surfaceRepeat || all(greaterThanEqual(vMapUv, vec2(0.0))) && all(lessThanEqual(vMapUv, vec2(1.0)))) {
+    vec4 surfacePixel = texture2D(map, vMapUv);
+    diffuseColor.rgb = mix(diffuseColor.rgb, surfacePixel.rgb, surfacePixel.a);
+  }
+#endif`);
+  };
+  mesh.material.map=record.texture;
+  mesh.material.needsUpdate=true;
+}
+function bindSurfaceGeometry(mesh,record,chart){
+  if(record.geometry===mesh.geometry)return;
+  const geometry=mesh.geometry,positions=geometry.attributes.position,normals=geometry.attributes.normal;
+  const uv=new Float32Array(positions.count*2), point=v(), normal=v();
+  for(let i=0;i<positions.count;i++){
+    point.fromBufferAttribute(positions,i).applyMatrix4(chart.matrix);
+    normal.fromBufferAttribute(normals,i).applyNormalMatrix(chart.normalMatrix);
+    chartUV(chart,point,surfaceAxes(normal)).toArray(uv,i*2);
+  }
+  record.geometry=geometry;record.originalUV=geometry.getAttribute('uv');
+  geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
+}
+function clearSurfaceMaps(object){
+  const id=object.userData.surface?.id;
+  if(id)surfaceImages.delete('surface:'+id);
+  texturedObjects.delete(object);
+  for(const mesh of finishMeshes(object)){
+    const record=surfaceMaterials.get(mesh);
+    if(!record)continue;
+    if(record.geometry===mesh.geometry){
+      if(record.originalUV)mesh.geometry.setAttribute('uv',record.originalUV);else mesh.geometry.deleteAttribute('uv');
+    }
+    Object.assign(mesh.material,{map:record.originalMap,onBeforeCompile:record.originalCompile,needsUpdate:true});
+    record.texture.dispose();surfaceMaterials.delete(mesh);
+  }
+}
+function updateSurface(object,canvas){
+  const surface=object.userData.surface;
+  if(!surface)return;
+  object.updateWorldMatrix(true,true);
+  for(const mesh of finishMeshes(object)){
+    let record=surfaceMaterials.get(mesh);
+    if(!record){
+      if(!canvas)continue;
+      const texture=new T.CanvasTexture(canvas);
+      texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=4;
+      record={texture,repeat:{value:false},originalMap:mesh.material.map,originalCompile:mesh.material.onBeforeCompile};
+      surfaceMaterials.set(mesh,record);configureSurface(mesh,record);
+    }
+    const chart=surfaceChart(object,mesh);
+    bindSurfaceGeometry(mesh,record,chart);
+    const top=['Floor',...roofStyles].includes(object.userData.buildType);
+    const axis=top?'z':'y';
+    const worldWidth=chart.root.localToWorld(v(chart.size.x,0,0)).distanceTo(chart.root.localToWorld(v()));
+    const heightPoint=v();heightPoint[axis]=chart.size[axis];
+    const worldHeight=chart.root.localToWorld(heightPoint).distanceTo(chart.root.localToWorld(v()));
+    const ratio=(record.texture.image.width/record.texture.image.height)/(worldWidth/Math.max(worldHeight,.00001));
+    const width=surface.scale*(surface.fill?1:Math.min(1,ratio));
+    const height=surface.scale*(surface.fill?1:Math.min(1,1/ratio));
+    const mode=surface.repeat?T.RepeatWrapping:T.ClampToEdgeWrapping;
+    if(record.texture.wrapS!==mode){
+      record.texture.wrapS=mode;record.texture.wrapT=mode;record.texture.needsUpdate=true;
+    }
+    record.repeat.value=surface.repeat;
+    record.texture.repeat.set(1/width,1/height);
+    record.texture.offset.set(.5-(.5+surface.u)/width,.5-(.5+surface.v)/height);
+  }
+}
+function setSurface(object,surface){
+  clearSurfaceMaps(object);object.userData.surface=surface?{...surface}:undefined;
+  if(!surface)return Promise.resolve();
+  const state=object.userData.surface, key='surface:'+state.id;
+  if(!surfaceImages.has(key)){
+    surfaceImages.set(key,imageReference(key).then(file=>{
+      if(!file)throw new Error('Image unavailable');
+      return decodeSurface(file);
+    }).catch(error=>{surfaceImages.delete(key);throw error;}));
+  }
+  return surfaceImages.get(key).then(canvas=>{
+    if(object.userData.surface!==state||!object.parent)return;
+    texturedObjects.add(object);updateSurface(object,canvas);
+  });
+}
+function imageTools(object){
+  const panel=document.createElement('div');panel.className='surface-tools';
+  panel.append(heading('Surface image','h3'));
+  const state=object.userData.surface;
+  const file=document.createElement('input');file.type='file';file.accept='image/*';
+  const status=heading(state?.name??'','output');status.className='surface-status';status.setAttribute('aria-live','polite');
+  const choose=button(state?'Replace image':'Upload image',()=>file.click());
+  panel.append(choose,file,status);
+  file.onchange=async()=>{
+    const selectedFile=file.files?.[0];file.value='';
+    if(!selectedFile)return;
+    choose.disabled=true;
+    try{
+      const canvas=await decodeSurface(selectedFile);
+      if(!object.parent||!sceneAssets.includes(object))return;
+      const id=T.MathUtils.generateUUID(), key='surface:'+id;
+      await imageReference(key,selectedFile);
+      if(!object.parent||!sceneAssets.includes(object))return;
+      surfaceImages.set(key,Promise.resolve(canvas));
+      await setSurface(object,{id,name:selectedFile.name,fill:true,repeat:false,scale:1,u:0,v:0});
+      markDirty();renderUI();
+    }catch{status.value='Could not load or save the image.';}
+    finally{choose.disabled=false;}
+  };
+  if(!state)return panel;
+  const controls=document.createElement('div');controls.className='row';
+  const move=button(objectTool==='image'?'Done moving':'Move image',()=>{objectTool=objectTool==='image'?'resize':'image';renderUI();});
+  move.setAttribute('aria-pressed',objectTool==='image');
+  controls.append(move,button('Remove image',()=>{if(objectTool==='image')objectTool='resize';setSurface(object);markDirty();renderUI();}));
+  panel.append(controls);
+  for(const [key,label] of [['fill','Fill'],['repeat','Repeat']]){
+    const row=heading(label,'label'), input=document.createElement('input');
+    input.type='checkbox';input.checked=state[key];
+    input.title=key==='fill'?'Stretch the image to the surface dimensions':'Tile the image across the surface';
+    input.onchange=()=>{
+      state[key]=input.checked;
+      if(key==='fill'&&input.checked){
+        Object.assign(state,{scale:1,u:0,v:0});
+        slider.value=100;scaleValue.value='100%';
+      }
+      updateSurface(object);markDirty();
+    };
+    row.append(input);panel.append(row);
+  }
+  const scaleRow=heading('Image scale','label'), slider=document.createElement('input'), scaleValue=document.createElement('output');
+  slider.type='range';slider.min=5;slider.max=400;slider.value=Math.round(state.scale*100);
+  slider.setAttribute('aria-label','Image scale');scaleValue.value=slider.value+'%';
+  slider.oninput=()=>{state.scale=+slider.value/100;scaleValue.value=slider.value+'%';updateSurface(object);markDirty();};
+  scaleRow.append(slider,scaleValue);panel.append(scaleRow);
+  return panel;
+}
 function finishInspector(object){
-  const panel=section(object.userData.roomWalls?'Wall finish':'Appearance','Scene Objects/Appearance');
-  panel.className='finish-controls';
+  const panel=section('Appearance','Scene Objects/Appearance');
+  panel.className='group finish-controls';
   const readable=object.userData.finish??{};
   const setFinish=(key,value)=>{applyFinish(object,{...object.userData.finish,[key]:value});markDirty();};
   const colorRow=heading('Color','label');
@@ -730,10 +918,11 @@ function finishInspector(object){
     row.append(slider,value);panel.append(row);
   }
   panel.append(button('Reset appearance',()=>{applyFinish(object);markDirty();renderUI();}));
+  panel.append(imageTools(object));
   return panel;
 }
 function renderUI(){
-wallCutsDirty=true;
+wallCutsDirty=true;surfaceUpdates=true;stage.classList.toggle('is-moving-image',objectTool==='image'&&!!selected?.object);
 const tabs=['Build','Lighting','Camera Path','Storyboard','Assets'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
 if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').append(preview.domElement);
 const editing=tab==='Build'||tab==='Lighting'||tab==='Camera Path';renderBuildTools();$('editor').classList.toggle('alternate',!editing);
@@ -741,7 +930,7 @@ if(editing){const tools=$('tools');tools.replaceChildren(
 ...(tab==='Build'?[]:[button(tab==='Lighting'?'Reset light path':'Reset camera path',resetPath)]),
 ...(resetRig||creatingRig?['Pen','Line','Ellipse','Rectangle'].map(shape=>button(shape,()=>startPath(shape))):[]),
 button('Reset view',()=>{editingFocus=false;orbit.reset();handleSelection();$('hint').textContent='Default workspace view restored';}),
-button(rigSelection()?'Focus aim point':'Focus selection',focusSelection),button(isolated?'Exit isolation':'Isolate',()=>{isolated=!isolated;renderUI();}));$('hint').textContent=placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':tab==='Build'?'Ctrl-drag erases walls · Delete removes selection':'Drag to orbit · Scroll to zoom · Enter deletes selection';
+...(tab==='Build'?[]:[button(rigSelection()?'Focus aim point':'Focus selection',focusSelection)]),button(isolated?'Exit isolation':'Isolate',()=>{isolated=!isolated;renderUI();}));$('hint').textContent=objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':tab==='Build'?'Ctrl-drag erases walls · Delete removes selection':'Drag to orbit · Scroll to zoom · Enter deletes selection';
 const inspector=$('inspector');inspector.replaceChildren();
 const objectList=section('Scene Objects','Scene Objects',tab==='Build');
 inspector.append(objectList);
@@ -749,12 +938,14 @@ objectList.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object).map(o
 if(selected?.object){
   const object=selected.object;
   const properties=entitySection(object,'Scene Objects');properties.className='group';objectList.append(properties);
-  for(const key of ['x','y','z'])properties.append(number('Position '+key.toUpperCase(),object.position[key],n=>object.position[key]=n));
-  if(tab==='Build')properties.append(number('Turn (°)',T.MathUtils.radToDeg(object.rotation.y),n=>object.rotation.y=T.MathUtils.degToRad(n),1));
+  const transform=tab==='Build'?section('Transform','Scene Objects/Transform',false):properties;
+  if(transform!==properties)properties.append(transform);
+  for(const key of ['x','y','z'])transform.append(number('Position '+key.toUpperCase(),object.position[key],n=>object.position[key]=n));
+  if(tab==='Build')transform.append(number('Turn (°)',T.MathUtils.radToDeg(object.rotation.y),n=>object.rotation.y=T.MathUtils.degToRad(n),1));
   const dimensions=objectLocalBounds(object).getSize(v());
   for(const [axis,label] of [['x','Width'],['y','Height'],['z','Depth']]){
     const unit=dimensions[axis];
-    if(unit>0)properties.append(number(label+' (m)',object.scale[axis]*unit,n=>object.scale[axis]=n/unit,.01,{min:unit*.001}));
+    if(unit>0)transform.append(number(label+' (m)',object.scale[axis]*unit,n=>object.scale[axis]=n/unit,.01,{min:unit*.001}));
   }
   const actions=document.createElement('div');actions.className='row object-tools';
   actions.append(...[['Move','move'],['Rotate','rotate'],['Resize','resize']].map(([label,mode])=>{
@@ -762,7 +953,7 @@ if(selected?.object){
     control.setAttribute('aria-pressed',objectTool===mode);
     return control;
   }),button('Delete',deleteSelection));
-  properties.append(actions,finishInspector(object));
+  properties.append(actions);objectList.append(finishInspector(object));
 }
 if(tab!=='Build'){
 const group=section(tab);group.className='group';inspector.append(group);if(tab==='Lighting')group.append(skyInspector());
@@ -1184,8 +1375,8 @@ function openReferences(){
   }).catch(error=>{referenceDatabase=null;throw error;});
   return referenceDatabase;
 }
-async function assetReference(asset,file){
-  const key=asset.userData.assetId??baseSceneAssets.indexOf(asset);
+function assetReference(asset,file){return imageReference(asset.userData.assetId??baseSceneAssets.indexOf(asset),file);}
+async function imageReference(key,file){
   const database=await openReferences();
   return new Promise((resolve,reject)=>{
     const tx=database.transaction('images',file?'readwrite':'readonly');
@@ -1237,7 +1428,7 @@ const projectStoreKey='storyboard-projects-v1';
 let rowHeights={};
 function objectState(object){
   return {name:object.name,type:object.userData.buildType,id:object.userData.assetId,
-    geometryVersion:object.userData.buildType?2:undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
+    geometryVersion:object.userData.buildType?2:undefined,surface:object.userData.surface?{...object.userData.surface}:undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
     deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
 }
 const baseObjectStates=baseSceneAssets.map(objectState);
@@ -1275,6 +1466,9 @@ function applyObjectState(object,state){
   object.userData.roomWalls?.forEach(w=>{w.visible=!state.removedWalls?.includes(w.userData.roomSide);});
   if(state.finish||object.userData.finish)applyFinish(object,state.finish);
   if(state.deleted)object.removeFromParent();else objects.add(object);
+  if(state.surface||object.userData.surface)setSurface(object,state.surface).catch(()=>{
+    if(object.parent)$('status').textContent='A saved surface image could not be loaded';
+  });
 }
 // Recover rooms made by the former Room tool from its ordered floor-and-four-wall layout.
 function consolidateLegacyRooms(savedObjects){
@@ -1308,14 +1502,17 @@ function loadProject(project){
   stopPlacement();cancelDraft();gizmo.detach();orbit.reset();resetRig=null;creatingRig=false;pickingFocus=false;
   editingFocus=false;rigMoverVisible=false;isolated=false;assetSelection=null;currentSkyPreset='';
   setPlaying(false);time=0;$('scrub').value=0;
-  const data=project.data;buildCategory='Structure';fitRoof=false;
+  const data=project.data;buildCategory='Structure';fitRoof=false;buildSearch='';
   rowHeights={...data.rowHeights};cameraTrackOpen=true;
   Object.assign(sky,defaultSky,data.sky);
   sampleSet.forEach(o=>{o.visible=project.sample;});
   floor.material.map=project.sample?pavingMap:null;
   floor.material.color.setHex(project.sample?0x7e8389:0x36424d);
   floor.material.needsUpdate=true;
-  for(const object of sceneAssets)if(object.userData.buildType)disposeBuildItem(object);else object.removeFromParent();
+  for(const object of sceneAssets){
+    if(object.userData.surface){clearSurfaceMaps(object);object.userData.surface=undefined;}
+    if(object.userData.buildType)disposeBuildItem(object);else object.removeFromParent();
+  }
   sceneAssets.length=0;
   if(project.sample)baseSceneAssets.forEach((o,i)=>{
     applyObjectState(o,{...baseObjectStates[i],...data.objects?.[i]});
@@ -1439,6 +1636,38 @@ function placementTarget(e){
 }
 let down, pressedMover, wallErase=null, rightDown=null;
 const objectMenu=$('object-menu');
+function beginImageDrag(e){
+  const object=selected?.object, state=object?.userData.surface;
+  if(objectTool!=='image'||!state||e.ctrlKey)return false;
+  cast(e);
+  const meshes=finishMeshes(object).filter(mesh=>mesh.parent?.visible&&surfaceMaterials.has(mesh));
+  const hit=ray.intersectObjects(meshes,false)[0];
+  if(!hit?.face)return false;
+  const chart=surfaceChart(object,hit.object);
+  const normal=hit.face.normal.clone().applyNormalMatrix(new T.Matrix3().getNormalMatrix(hit.object.matrixWorld));
+  const plane=new T.Plane().setFromNormalAndCoplanarPoint(normal,hit.point);
+  const axes=surfaceAxes(hit.face.normal.clone().applyNormalMatrix(chart.normalMatrix));
+  imageDrag={object,state,chart,axes,plane,start:chartUV(chart,chart.root.worldToLocal(hit.point.clone()),axes),
+    y:e.clientY,u:state.u,v:state.v,scale:state.scale,scaling:e.shiftKey};
+  orbit.enabled=false;gizmo.enabled=false;
+  renderer.domElement.setPointerCapture(e.pointerId);
+  return true;
+}
+function dragSurfaceImage(e){
+  const {object,state,chart,axes,plane,start,y,u,v:offsetY,scale,scaling}=imageDrag;
+  if(scaling)state.scale=T.MathUtils.clamp(scale*Math.exp((y-e.clientY)/140),.05,4);
+  else{
+    cast(e);const point=ray.ray.intersectPlane(plane,v());
+    if(!point)return;
+    const delta=chartUV(chart,chart.root.worldToLocal(point),axes).sub(start);
+    state.u=u+delta.x;state.v=offsetY+delta.y;
+  }
+  updateSurface(object);markDirty();
+}
+function endImageDrag(){
+  if(!imageDrag)return;
+  imageDrag=null;orbit.enabled=true;gizmo.enabled=true;renderUI();
+}
 function pickSceneObject(candidates=sceneAssets){
   for(const hit of ray.intersectObjects(candidates.filter(o=>o.parent&&o.visible),true)){
     let part=hit.object;
@@ -1498,6 +1727,7 @@ return points;
 renderer.domElement.addEventListener('pointerdown',e=>{
   if(e.button===2){rightDown=[e.clientX,e.clientY];return;}
   if(e.button!==0)return;
+  if(beginImageDrag(e))return;
   if(tab==='Build'&&e.ctrlKey){
     wallErase={x:e.clientX,y:e.clientY,hits:new Set()};
     orbit.enabled=false;gizmo.enabled=false;stage.classList.add('is-erasing');
@@ -1524,13 +1754,15 @@ renderer.domElement.addEventListener('contextmenu',e=>{
 });
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.button!==0)return;down=[e.clientX,e.clientY];pressedMover=gizmo.dragging;if(draw){const p=point(e);if(p)draw.points.push(p);renderer.domElement.setPointerCapture(e.pointerId);}});
 renderer.domElement.addEventListener('pointermove',e=>{
+  if(imageDrag){dragSurfaceImage(e);return;}
   if(wallErase){sampleWallErase(e);return;}
   if(placementGhost)previewPlacement(placementTarget(e));
   if(draw&&down){const p=point(e);if(p&&(!draw.points.length||p.distanceTo(draw.points.at(-1))>.025)){draw.points.push(p);draftPreview(shapePoints(draw.shape,draw.points));}}});
 renderer.domElement.addEventListener('pointerleave',()=>{if(placementGhost)placementGhost.visible=false;wallStake.visible=false;startStake.visible=false;});
-renderer.domElement.addEventListener('pointercancel',()=>{down=null;stopPlacement();cancelDraft();renderUI();});
+renderer.domElement.addEventListener('pointercancel',()=>{down=null;endImageDrag();stopPlacement();cancelDraft();renderUI();});
 renderer.domElement.addEventListener('pointerup',e=>{
 const start=down;down=null;
+if(imageDrag){endImageDrag();return;}
 if(wallErase){commitWallErase(e);return;}
 if(buildStart){
   const target=placementTarget(e);
@@ -1556,7 +1788,7 @@ if(rigSelection())hideRigMover();
 else if(tab==='Build'&&selected?.object)select(null);
 });
 renderer.domElement.addEventListener('dblclick',()=>{isolated=!isolated;renderUI();});window.addEventListener('keydown',e=>{
-if(e.key==='Escape'&&!$('projects-dialog').open){objectMenu.hidden=true;stopPlacement();editingFocus=false;rigMoverVisible=false;cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;isolated=false;renderUI();return;}
+if(e.key==='Escape'&&!$('projects-dialog').open){if(objectTool==='image')objectTool='resize';endImageDrag();objectMenu.hidden=true;stopPlacement();editingFocus=false;rigMoverVisible=false;cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;isolated=false;renderUI();return;}
 const editingControl=e.target.closest?.('input,textarea,select,[contenteditable],.speed-control,.row-resize');
 if(!selected||e.repeat||editingControl||$('projects-dialog').open)return;
 if(e.key==='Delete'||(e.key==='Enter'&&e.target===renderer.domElement)){
@@ -1657,6 +1889,10 @@ $('play').onclick=()=>{
   if(!playing&&time>=8)seek(0);
   setPlaying(!playing);
 };
+const catalogResize=new ResizeObserver(([entry])=>{
+  if(entry.target.offsetHeight)stage.style.setProperty('--catalog-height',entry.target.offsetHeight+'px');
+});
+catalogResize.observe($('build-tools'));
 const size=new ResizeObserver(()=>{if(stage.clientWidth&&stage.clientHeight){renderer.setSize(stage.clientWidth,stage.clientHeight,false);view.aspect=stage.clientWidth/stage.clientHeight;view.updateProjectionMatrix();}const canvas=$('preview');if(canvas.clientWidth)preview.setSize(canvas.clientWidth,canvas.clientWidth*9/16,false);});size.observe(stage);size.observe($('preview'));
 let lastLines=new WeakMap();
 const rotationOffset=new T.Quaternion(),forward=v(0,0,1);
@@ -1853,7 +2089,9 @@ function updateSizeHandles(){
   }
 }
 function frame(now){requestAnimationFrame(frame);if(playing){seek(Math.min(8,time+Math.min(.05,(now-previous)/1000)));if(time>=8)setPlaying(false);}previous=now;$('clock').value=time.toFixed(2)+' / 8.00 s';
-updateWallCuts();evaluate(time);const owner=rigSelection();nodes.forEach((node,i)=>{const point=owner?.points[i];node.visible=!!point&&owner.shot===shot();if(point)node.position.copy(point);});
+updateWallCuts();
+if(surfaceUpdates){surfaceUpdates=false;for(const object of texturedObjects)if(object.parent)updateSurface(object);}
+evaluate(time);const owner=rigSelection();nodes.forEach((node,i)=>{const point=owner?.points[i];node.visible=!!point&&owner.shot===shot();if(point)node.position.copy(point);});
 focusMarker.visible=!!owner&&owner.shot===shot();aimGuide.visible=focusMarker.visible&&editingFocus;
 if(owner){
   if(!editingFocus||!gizmo.dragging)focusMarker.position.copy(aimPoint(owner));
