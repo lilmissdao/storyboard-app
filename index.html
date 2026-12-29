@@ -69,17 +69,16 @@
 .asset-folder-drop{outline:2px solid #ffdb3d;outline-offset:-2px}
 .asset-order-saved{background:#267749;color:white;border-color:#58be83}
 .asset-card{position:relative;min-width:0;border:1px solid var(--line);border-radius:7px;background:#182331;padding:5px;cursor:grab;touch-action:none}
-.asset-card .asset-tile{width:100%;padding:0 28px 0 0;border:0;background:none;cursor:inherit}
+.asset-card .asset-tile{width:100%;padding:0;border:0;background:none;cursor:inherit}
 .asset-card .asset-tile img{object-fit:contain}
-.asset-card .asset-star{position:absolute;top:5px;right:5px;padding:3px 5px;font-size:16px;line-height:1;z-index:1;cursor:pointer}
-.asset-card .asset-star[aria-pressed=true]{color:#ffdb3d}
+.asset-name-row{display:flex;align-items:center;gap:5px;min-width:0}
+.asset-card .asset-star{color:#ffdb3d;flex:none;line-height:1}
 :is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]){display:block;border-radius:4px;padding:0 5px;background:#18233155}
 .asset-sections[data-layout=list] .asset-card:not(:hover):not(:focus-within):not(:has([aria-pressed=true].asset-tile)){border-color:transparent;background:transparent}
-:is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-tile{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;align-items:center;min-height:24px;padding-right:25px}
+:is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-tile{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;align-items:center;min-height:24px}
 :is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-tile img{width:18px;height:14px;margin:0;border-radius:2px}
 :is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .asset-sections[data-layout=list] .asset-tile input{width:100%;min-width:0;padding:0 3px}
-:is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-star{top:50%;right:3px;transform:translateY(-50%);width:22px;padding:0;border:0;background:none;font-size:14px;line-height:22px;text-align:center}
 @media(max-width:700px){.asset-browser{grid-template-columns:1fr}.asset-folders{border-right:0;flex-direction:row;flex-wrap:wrap}}
 @media(max-width:440px){.asset-sort{grid-template-columns:auto max-content;justify-content:space-between}.asset-sort .asset-search{grid-column:1/-1}}
 .asset-tile{min-width:0;text-align:left}.asset-tile img{margin:0 0 5px}
@@ -2581,7 +2580,8 @@ function renderAssets(el){
   const browser=document.createElement('div');browser.className='asset-browser';list.append(browser);
   const folders=document.createElement('div');folders.className='asset-folders';browser.append(folders);
   const catalogue=document.createElement('div');browser.append(catalogue);
-  const {controls,list:grid}=makeGallery('Assets');
+  galleryPreferences['Assets view']??={mode:'grid',size:galleryPreferences.Assets?.size??180};
+  const {controls,list:grid}=makeGallery('Assets view');
   grid.classList.add('asset-sections');
   const filters=document.createElement('div');filters.className='asset-sort';
   const search=document.createElement('input');search.type='search';search.className='asset-search';
@@ -2713,8 +2713,16 @@ function renderAssets(el){
       card.className='asset-card';card.dataset.assetKey=key;
       const pick=entityButton(asset,()=>{assetSelection=asset;renderAssets(el);});
       pick.classList.add('asset-tile');pick.setAttribute('aria-pressed',asset===assetSelection);
+      const caption=document.createElement('span');caption.className='asset-name-row';
       const name=heading(asset.name,'span');name.className='asset-name';name.title=asset.name;
-      pick.replaceChildren(name);
+      caption.append(name);
+      if(data.favorites.includes(key)){
+        const star=heading('★','span');star.className='asset-star';
+        star.setAttribute('aria-hidden','true');star.title='Favorite';
+        caption.append(star);
+        pick.setAttribute('aria-label',asset.name+', favorite');
+      }
+      pick.replaceChildren(caption);
       const tile=document.createElement('img');tile.alt='';tile.loading='lazy';
       if(!visuals.has(asset)){
         const visual={url:assetThumbnail(asset)};
@@ -2728,18 +2736,7 @@ function renderAssets(el){
       tile.src=visuals.get(asset).url;
       if(!images.has(asset))images.set(asset,[]);
       images.get(asset).push(tile);pick.prepend(tile);
-      const starred=data.favorites.includes(key);
-      const star=button(starred?'★':'☆',()=>{
-        if(editAssetLibrary(next=>{
-          next.favorites=starred?next.favorites.filter(id=>id!==key):[...next.favorites,key];
-        })){
-          drawAssets();
-          focusAssetCard(scope,key,'.asset-star');
-        }
-      });
-      star.className='asset-star';star.dataset.noCardDrag='';star.setAttribute('aria-pressed',starred);
-      star.setAttribute('aria-label',(starred?'Unstar ':'Star ')+asset.name);
-      card.append(pick,star);cards.append(card);
+      card.append(pick);cards.append(card);
       bindCardDrag(card,(x,y)=>assetDropTarget(scope,x,y),target=>{
         if(target.folder){
           if(!moveAssetToFolder(key,target.folder))return;
@@ -2768,6 +2765,13 @@ function renderAssets(el){
   drawAssets();
   if(!assetSelection?.parent)return;
   const asset=assetSelection, panel=entitySection(asset,'Assets');panel.className='group';layout.append(panel);
+  const key=assetKey(asset),starred=library.favorites.includes(key);
+  const favorite=button(starred?'Remove from Favorites':'Add to Favorites',()=>{
+    if(editAssetLibrary(next=>{
+      next.favorites=starred?next.favorites.filter(id=>id!==key):[...next.favorites,key];
+    }))renderAssets(el);
+  });
+  panel.append(favorite);
   const folderLabel=heading('Folder','label'),folderSelect=document.createElement('select');
   folderSelect.setAttribute('aria-label','Move asset to folder');
   folderSelect.append(new Option('No folder',''));
