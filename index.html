@@ -21,7 +21,7 @@
 .gallery-collection[data-layout=grid]{grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--thumb-width,180px)),1fr))}
 .gallery-collection[data-layout=list]{grid-template-columns:1fr}
 .gallery-collection img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:4px;background:#080d14}
-.gallery-collection[data-layout=list] :is(.shot-card,.asset-tile,.screenshot-card){display:grid;grid-template-columns:minmax(70px,120px) minmax(0,1fr);align-items:center;gap:10px}
+.gallery-collection[data-layout=list] :is(.shot-card,.screenshot-card){display:grid;grid-template-columns:minmax(70px,120px) minmax(0,1fr);align-items:center;gap:10px}
 .shot-card{border:1px solid var(--line);border-radius:6px;background:#182331;padding:6px;cursor:grab}
 .shot-card button{width:100%;text-align:left;padding:0;border:0;background:transparent}
 .shot-card[aria-current=true]{border-color:var(--mint)}
@@ -58,6 +58,13 @@
 .asset-section h3{margin:0 0 8px;padding:6px 8px;border-bottom:1px solid var(--line);border-radius:4px;font-size:13px}
 .asset-section h3.colored-folder{box-shadow:inset 3px 0 var(--folder-color)}
 .asset-sections[data-layout=grid] .asset-section .gallery-collection{grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--thumb-width,180px)),1fr))}
+.asset-sections[data-layout=list] .asset-section{container-type:inline-size}
+.asset-sections[data-layout=list] [data-asset-grid]{--asset-columns:1;grid-template-columns:repeat(var(--asset-columns),minmax(0,1fr));gap:3px 12px}
+@supports (grid-template-rows:repeat(round(up,1.5,1),auto)){
+  .asset-sections[data-layout=list] [data-asset-grid]{grid-auto-flow:column;grid-template-rows:repeat(round(up,calc(var(--asset-count) / var(--asset-columns)),1),auto)}
+}
+@container (min-width:330px){.asset-sections[data-layout=list] [data-asset-grid]{--asset-columns:2}}
+@container (min-width:610px){.asset-sections[data-layout=list] [data-asset-grid]{--asset-columns:3}}
 .asset-section .gallery-collection>p{grid-column:1/-1;margin:0;padding:4px 8px 8px;color:var(--muted)}
 .asset-folder-drop{outline:2px solid #ffdb3d;outline-offset:-2px}
 .asset-order-saved{background:#267749;color:white;border-color:#58be83}
@@ -66,8 +73,13 @@
 .asset-card .asset-tile img{object-fit:contain}
 .asset-card .asset-star{position:absolute;top:5px;right:5px;padding:3px 5px;font-size:16px;line-height:1;z-index:1;cursor:pointer}
 .asset-card .asset-star[aria-pressed=true]{color:#ffdb3d}
-.shot-ghost.asset-card[data-layout=list]{display:block}
-.shot-ghost.asset-card[data-layout=list] .asset-tile{display:grid;grid-template-columns:minmax(70px,120px) minmax(0,1fr);align-items:center;gap:10px}
+:is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]){display:block;border-radius:4px;padding:0 5px;background:#18233155}
+.asset-sections[data-layout=list] .asset-card:not(:hover):not(:focus-within):not(:has([aria-pressed=true].asset-tile)){border-color:transparent;background:transparent}
+:is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-tile{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;align-items:center;min-height:24px;padding-right:25px}
+:is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-tile img{width:18px;height:14px;margin:0;border-radius:2px}
+:is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asset-sections[data-layout=list] .asset-tile input{width:100%;min-width:0;padding:0 3px}
+:is(.asset-sections[data-layout=list] .asset-card,.shot-ghost.asset-card[data-layout=list]) .asset-star{top:50%;right:3px;transform:translateY(-50%);width:22px;padding:0;border:0;background:none;font-size:14px;line-height:22px;text-align:center}
 @media(max-width:700px){.asset-browser{grid-template-columns:1fr}.asset-folders{border-right:0;flex-direction:row;flex-wrap:wrap}}
 @media(max-width:440px){.asset-sort{grid-template-columns:auto max-content;justify-content:space-between}.asset-sort .asset-search{grid-column:1/-1}}
 .asset-tile{min-width:0;text-align:left}.asset-tile img{margin:0 0 5px}
@@ -479,7 +491,9 @@ function cardDropTarget(zone,x,y,attribute,timeline=false){
     if(!distance)break;
   }
   if(!nearest)return null;
-  const {id,bounds}=nearest,gap=timeline?0:4;
+  const {id,bounds}=nearest;
+  const compactList=zone.hasAttribute('data-asset-grid')&&zone.closest('[data-layout]')?.dataset.layout==='list';
+  const gap=timeline?0:compactList?1:4;
   const after=horizontal?x>bounds.left+bounds.width/2:y>bounds.top+bounds.height/2;
   const line=horizontal
     ?{left:(after?bounds.right+gap:bounds.left-gap)-2,top:bounds.top,width:5,height:bounds.height}
@@ -2692,12 +2706,15 @@ function renderAssets(el){
     const ordered=assetSort==='manual'?manualAssets(scope,data):assetsInScope(scope,data)
       .sort((a,b)=>(assetSort==='az'?1:-1)*assetNameOrder.compare(a.name,b.name));
     const visible=ordered.filter(asset=>asset.name.toLocaleLowerCase().includes(needle));
+    cards.style.setProperty('--asset-count',Math.max(1,visible.length));
     if(!visible.length)cards.append(heading(needle?'No matching assets':scope==='favorites'?'No favorites yet':'No assets here yet','p'));
     for(const asset of visible){
       const key=assetKey(asset),card=document.createElement('div');
       card.className='asset-card';card.dataset.assetKey=key;
       const pick=entityButton(asset,()=>{assetSelection=asset;renderAssets(el);});
       pick.classList.add('asset-tile');pick.setAttribute('aria-pressed',asset===assetSelection);
+      const name=heading(asset.name,'span');name.className='asset-name';name.title=asset.name;
+      pick.replaceChildren(name);
       const tile=document.createElement('img');tile.alt='';tile.loading='lazy';
       if(!visuals.has(asset)){
         const visual={url:assetThumbnail(asset)};
