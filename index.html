@@ -106,7 +106,9 @@ header{flex:none}
 .stage.is-placing canvas{cursor:crosshair}
 #size-controls{position:absolute;inset:0;pointer-events:none;z-index:1}
 .size-handle{position:absolute;translate:-50% -50%;pointer-events:auto;border:2px solid #073438;border-radius:3px;background:#72f3dd;color:#082b2b;width:16px;height:16px;padding:0;cursor:move}
-.size-handle.uniform{background:#f5ca77;border-radius:50%;cursor:nesw-resize;touch-action:none}
+.size-handle{touch-action:none}
+.size-handle.uniform{background:#f5ca77;border-radius:50%;cursor:nesw-resize}
+.size-handle.edge{width:11px;height:11px;border-radius:2px}
 .stage.is-dragging canvas{cursor:grabbing}
 .size-handle:hover,.size-handle:focus-visible{background:white;border-color:#082b2b}
 .object-tools{margin:.45rem 0}
@@ -573,15 +575,16 @@ const buildItems={
   },
   Door:g=>{
     box(g,'Frame',[.98,2.15,.20],[0,1.075,0],0x969792);
-    box(g,'Door leaf',[.85,2.03,.23],[0,1.04,0],0xb0b0aa);
-    sphere(g,'Handle',[.027,.027,.035],[.33,1,.125],0x666963);
-    sphere(g,'Handle',[.027,.027,.035],[.33,1,-.125],0x666963);
+    const leaf=box(g,'Door leaf',[.85,2.03,.23],[0,1.04,0],0xb0b0aa);
+    const handles=[.125,-.125].map(z=>sphere(g,'Handle',[.027,.027,.035],[.33,1,z],0x666963));
+    g.userData.fixture={leaf,handles};
   },
   Window:g=>{
-    for(const x of [-.555,.555])box(g,'Jamb',[.09,1.05,.19],[x,.525,0],0xaaa9a1);
-    for(const y of [.045,1.005])box(g,'Rail',[1.02,.09,.19],[0,y,0],0xaaa9a1);
+    const jambs=[-.555,.555].map(x=>box(g,'Jamb',[.09,1.05,.19],[x,.525,0],0xaaa9a1));
+    const rails=[.045,1.005].map(y=>box(g,'Rail',[1.02,.09,.19],[0,y,0],0xaaa9a1));
     const pane=box(g,'Glass',[1.03,.91,.04],[0,.525,0],0xbecbd0);
     pane.material.transparent=true;pane.material.opacity=.22;pane.castShadow=false;
+    g.userData.fixture={jambs,rails,pane};
   },
   'Rectangular hole':g=>makeHole(g,false),
   'Circular hole':g=>makeHole(g,true),
@@ -603,6 +606,41 @@ function makeBuildItem(type,id=T.MathUtils.generateUUID()){
   buildItems[type](object);
   object.userData.localBounds=new T.Box3().setFromObject(object);
   return object;
+}
+// Keep meter-sized trim and hardware while the object's scale stores its overall dimensions.
+function fixtureTrim(object){
+  const {x,y}=object.scale;
+  const door=object.userData.buildType==='Door';
+  return {x:Math.min((door?.065:.09)/x,.16),y:Math.min(.09/y,.16),
+    gap:Math.min(.025/y,.05)};
+}
+function syncFixture(object){
+  const fixture=object.userData.fixture;
+  if(!fixture)return;
+  const trim=fixtureTrim(object);
+  if(fixture.leaf){
+    const {leaf,handles}=fixture;
+    leaf.scale.set((.98-2*trim.x)/.85,(2.15-trim.y-trim.gap)/2.03,1);
+    leaf.position.y=(2.15-trim.y+trim.gap)/2;
+    const {x,y,z}=object.scale;
+    const fit=Math.min(1,4*x,4*y);
+    for(const handle of handles){
+      handle.position.x=.49-trim.x-Math.min(.095/x,.20);
+      handle.position.y=Math.min(1/y,2.15*.65);
+      handle.scale.set(.027*fit/x,.027*fit/y,.035*fit/z);
+    }
+    return;
+  }
+  const {jambs,rails,pane}=fixture;
+  jambs.forEach((jamb,i)=>{
+    jamb.scale.x=trim.x/.09;
+    jamb.position.x=(i*2-1)*(.6-trim.x/2);
+  });
+  rails.forEach((rail,i)=>{
+    rail.scale.set((1.2-2*trim.x)/1.02,trim.y/.09,1);
+    rail.position.y=i?1.05-trim.y/2:trim.y/2;
+  });
+  pane.scale.set((1.2-1.9*trim.x)/1.03,(1.05-1.8*trim.y)/.91,1);
 }
 for(const style of roofStyles)buildItems[style]=g=>makeRoof(g,style);
 const layoutTools=['Wall','Room','Floor',...roofStyles];
@@ -777,8 +815,10 @@ function wallOpening(opening,inverse){
   const transform=inverse.clone().multiply(opening.matrixWorld);
   const normal=v(0,0,1).transformDirection(transform);
   if(Math.abs(normal.z)<.998)return null;
-  const half=hole?.5:door?.435:.54;
-  const bottom=hole?-.5:door?0:.05, top=hole?.5:door?2.08:1;
+  const trim=hole?null:fixtureTrim(opening);
+  const half=hole?.5:door?.49-trim.x*.85:.6-trim.x*.8;
+  const bottom=hole?-.5:door?0:trim.y*.65;
+  const top=hole?.5:door?2.15-trim.y*.78:1.05-trim.y*.65;
   const halfDepth=hole?.15:.13;
   const bounds=new T.Box3(v(-half,bottom,-halfDepth),v(half,top,halfDepth)).applyMatrix4(transform);
   if(bounds.min.x>=1||bounds.max.x<=-1||bounds.min.y>=2.5||bounds.max.y<=0||bounds.min.z>=.075||bounds.max.z<=-.075)return null;
@@ -899,7 +939,7 @@ function configureSurface(mesh,record){
   mesh.material.needsUpdate=true;
 }
 function bindSurfaceGeometry(mesh,record,chart){
-  if(record.geometry===mesh.geometry)return;
+  if(record.geometry===mesh.geometry&&record.matrix.equals(chart.matrix))return;
   const geometry=mesh.geometry,positions=geometry.attributes.position,normals=geometry.attributes.normal;
   const uv=new Float32Array(positions.count*2), point=v(), normal=v();
   for(let i=0;i<positions.count;i++){
@@ -907,7 +947,8 @@ function bindSurfaceGeometry(mesh,record,chart){
     normal.fromBufferAttribute(normals,i).applyNormalMatrix(chart.normalMatrix);
     chartUV(chart,point,surfaceAxes(normal)).toArray(uv,i*2);
   }
-  record.geometry=geometry;record.originalUV=geometry.getAttribute('uv');
+  if(record.geometry!==geometry)record.originalUV=geometry.getAttribute('uv');
+  record.geometry=geometry;record.matrix=chart.matrix;
   geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
 }
 const layersOf=object=>object.userData.surfaces??[];
@@ -1168,7 +1209,7 @@ tools.replaceChildren(
   }):[]),
   ...(creatingRig?[button('Use default path',()=>{const type=creatingRig;addRig(type,[[2,2,3],[1,2,2]]);})]:[])
 );
-$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag to move · Shift-drag to lift · Drag the corner to resize':r?'Drag the rig to move its path · Drag a point to edit it':'Drag the scene to orbit · Drag an object to move it';
+$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag to move · Shift-drag to lift · Drag a side to stretch · Drag the corner to scale':r?'Drag the rig to move its path · Drag a point to edit it':'Drag the scene to orbit · Drag an object to move it';
 const inspector=$('inspector');inspector.replaceChildren();
 const objectList=section('Scene Objects','Scene Objects');
 inspector.append(objectList);
@@ -1190,7 +1231,7 @@ if(selected?.object){
   const dimensions=objectLocalBounds(object).getSize(v());
   for(const [axis,label] of [['x','Width'],['y','Height'],['z','Depth']]){
     const unit=dimensions[axis];
-    if(unit>0&&!(fixedDepth&&axis==='z'))properties.append(number((hole&&axis==='z'?'Thickness':label)+' (m)',object.scale[axis]*unit,n=>object.scale[axis]=n/unit,.01,{min:unit*.001}));
+    if(unit>0&&!(fixedDepth&&axis==='z'))properties.append(number((hole&&axis==='z'?'Thickness':label)+' (m)',object.scale[axis]*unit,n=>{object.scale[axis]=n/unit;syncFixture(object);},.01,{min:unit*.001}));
   }
   const actions=document.createElement('div');actions.className='row object-tools';
   actions.append(button('Delete',deleteSelection));
@@ -1797,6 +1838,7 @@ function applyObjectState(object,state){
   if(state.position)object.position.fromArray(state.position);
   if(state.rotation)object.rotation.fromArray(state.rotation);
   if(state.scale)object.scale.fromArray(state.scale);
+  syncFixture(object);
   if(state.type==='Window'&&!state.geometryVersion){
     object.position.add(v(0,1.005*object.scale.y,0).applyQuaternion(object.quaternion));
   }
@@ -2474,64 +2516,81 @@ function resizeCorner(object,bounds){
   }
   return corner;
 }
-function beginSizeEdit(object){
+function resizeFace(bounds,axis,side){
+  const point=bounds.getCenter(v());
+  point[axis]=bounds[side<0?'min':'max'][axis];
+  return point;
+}
+function beginSizeEdit(object,axis,side){
   const bounds=objectLocalBounds(object);
   const center=bounds.getCenter(v());
   const fixedDepth=isDoorOrWindow(object.userData.buildType);
-  const anchorPoint=isHole(object.userData.buildType)?center:bounds.min.clone();
+  const anchorPoint=axis?resizeFace(bounds,axis,-side):isHole(object.userData.buildType)?center:bounds.min.clone();
   if(fixedDepth)anchorPoint.z=center.z;
-  const corner=resizeCorner(object,bounds);
+  const corner=axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
   const base=stageProjection(object.localToWorld(anchorPoint.clone()));
   const projection=corner?new T.Vector2(corner.x-base.x,corner.y-base.y):new T.Vector2();
-  return {object,anchorPoint,fixedDepth,projection,scale:object.scale.clone(),position:object.position.clone()};
+  return {object,axis,anchorPoint,fixedDepth,projection,scale:object.scale.clone(),position:object.position.clone()};
 }
 function applySizeEdit(edit,factor){
-  const {object,anchorPoint,fixedDepth,scale,position}=edit;
-  const minScale=fixedDepth?Math.min(scale.x,scale.y):Math.min(scale.x,scale.y,scale.z);
-  object.scale.copy(scale).multiplyScalar(Math.max(.001/minScale,factor));
-  if(fixedDepth)object.scale.z=scale.z;
+  const {object,axis,anchorPoint,fixedDepth,scale,position}=edit;
+  object.scale.copy(scale);
+  if(axis)object.scale[axis]=Math.max(.001,scale[axis]*factor);
+  else{
+    const minScale=fixedDepth?Math.min(scale.x,scale.y):Math.min(scale.x,scale.y,scale.z);
+    object.scale.multiplyScalar(Math.max(.001/minScale,factor));
+    if(fixedDepth)object.scale.z=scale.z;
+  }
   const shift=anchorPoint.clone().multiply(scale.clone().sub(object.scale)).applyQuaternion(object.quaternion);
   object.position.copy(position).add(shift);
+  syncFixture(object);
   object.updateMatrixWorld(true);markDirty();
 }
 let sizeDrag=null;
-const sizeHandle=button('',()=>{});
-sizeHandle.className='size-handle uniform';
-sizeHandle.title='Resize proportionally';
-sizeHandle.setAttribute('aria-label','Resize selected object');
-sizeControls.append(sizeHandle);
 function finishSizeDrag(cancel=false){
   if(!sizeDrag)return;
   const drag=sizeDrag;sizeDrag=null;orbit.enabled=true;
   if(cancel&&drag.moved){
     drag.object.position.copy(drag.position);drag.object.scale.copy(drag.scale);
-    drag.object.updateMatrixWorld(true);dirty=drag.wasDirty;
+    syncFixture(drag.object);drag.object.updateMatrixWorld(true);
+    dirty=drag.wasDirty;wallCutsDirty=true;surfaceUpdates=true;
   }
-  if(sizeHandle.hasPointerCapture(drag.pointerId))sizeHandle.releasePointerCapture(drag.pointerId);
+  if(drag.control.hasPointerCapture(drag.pointerId))drag.control.releasePointerCapture(drag.pointerId);
   if(drag.moved)renderUI();
 }
-sizeHandle.onpointerdown=e=>{
-  if(e.button!==0||!e.isPrimary||!selected?.object||sceneDrag)return;
-  sizeDrag={...beginSizeEdit(selected.object),x:e.clientX,y:e.clientY,pointerId:e.pointerId,wasDirty:dirty};
-  orbit.enabled=false;sizeHandle.setPointerCapture(e.pointerId);
-};
-sizeHandle.onpointermove=e=>{
-  if(!sizeDrag||sizeDrag.pointerId!==e.pointerId)return;
-  const delta=new T.Vector2(e.clientX-sizeDrag.x,e.clientY-sizeDrag.y);
-  if(!sizeDrag.moved&&delta.lengthSq()<9)return;
-  const length=sizeDrag.projection.lengthSq();
-  applySizeEdit(sizeDrag,1+(length>=16?delta.dot(sizeDrag.projection)/length:-delta.y/64));
-  sizeDrag.moved=true;
-};
-sizeHandle.onpointerup=()=>finishSizeDrag();
-sizeHandle.onpointercancel=()=>finishSizeDrag(true);
-sizeHandle.onlostpointercapture=()=>finishSizeDrag();
-sizeHandle.onkeydown=e=>{
-  if(!['ArrowUp','ArrowRight','ArrowDown','ArrowLeft'].includes(e.key)||!selected?.object)return;
-  e.preventDefault();
-  applySizeEdit(beginSizeEdit(selected.object),e.key==='ArrowUp'||e.key==='ArrowRight'?1.05:.95);
-  renderUI();
-};
+const resizeHandles=[];
+function addResizeHandle(axis,side,description){
+  const control=button('',()=>{});
+  control.className='size-handle '+(axis?'edge':'uniform');
+  control.title=description;control.setAttribute('aria-label',description);
+  sizeControls.append(control);resizeHandles.push({control,axis,side});
+  control.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary||!selected?.object||sceneDrag)return;
+    sizeDrag={...beginSizeEdit(selected.object,axis,side),control,x:e.clientX,y:e.clientY,pointerId:e.pointerId,wasDirty:dirty};
+    orbit.enabled=false;control.setPointerCapture(e.pointerId);
+  };
+  control.onpointermove=e=>{
+    if(sizeDrag?.control!==control||sizeDrag.pointerId!==e.pointerId)return;
+    const delta=new T.Vector2(e.clientX-sizeDrag.x,e.clientY-sizeDrag.y);
+    if(!sizeDrag.moved&&delta.lengthSq()<9)return;
+    const length=sizeDrag.projection.lengthSq();
+    applySizeEdit(sizeDrag,1+(length>=16?delta.dot(sizeDrag.projection)/length:-delta.y/64));
+    sizeDrag.moved=true;
+  };
+  control.onpointerup=()=>finishSizeDrag();
+  control.onpointercancel=()=>finishSizeDrag(true);
+  control.onlostpointercapture=()=>{if(sizeDrag?.control===control)finishSizeDrag();};
+  control.onkeydown=e=>{
+    if(!['ArrowUp','ArrowRight','ArrowDown','ArrowLeft'].includes(e.key)||!selected?.object)return;
+    e.preventDefault();
+    applySizeEdit(beginSizeEdit(selected.object,axis,side),e.key==='ArrowUp'||e.key==='ArrowRight'?1.05:.95);
+    renderUI();
+  };
+}
+addResizeHandle(null,1,'Resize proportionally');
+for(const [axis,label,sides] of [['x','width',['left','right']],['y','height',['bottom','top']],['z','depth',['back','front']]]){
+  for(const side of [-1,1])addResizeHandle(axis,side,'Stretch '+label+' from '+sides[(side+1)/2]);
+}
 function updateSizeHandles(){
   const object=selected?.object,rig=rigSelection();
   const target=object??(selected?.kind==='node'?nodes[selected.index]:rig?.icon);
@@ -2545,10 +2604,23 @@ function updateSizeHandles(){
   sizeOutline.matrix.copy(target.matrixWorld).multiply(new T.Matrix4().compose(center,new T.Quaternion(),dimensions));
   sizeOutline.matrixWorldNeedsUpdate=true;
   if(sizeControls.hidden)return;
-  const corner=resizeCorner(object,bounds);
-  const {x,y}=corner??{x:-1,y:-1};
-  sizeHandle.hidden=x<0||x>stage.clientWidth||y<0||y>stage.clientHeight;
-  sizeHandle.style.left=x+'px';sizeHandle.style.top=y+'px';
+  const fixedDepth=isDoorOrWindow(object.userData.buildType);
+  const occupied=[];
+  for(const {control,axis,side} of resizeHandles){
+    const pixel=axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
+    const {x,y,z}=pixel??{x:-1,y:-1,z:0};
+    const overlaps=occupied.some(point=>Math.hypot(point.x-x,point.y-y)<13);
+    control.hidden=sizeDrag?.control!==control&&(x<0||x>stage.clientWidth||y<0||y>stage.clientHeight||
+      z< -1||z>1||fixedDepth&&axis==='z'||overlaps);
+    if(control.hidden)continue;
+    occupied.push(pixel);
+    control.style.left=x+'px';control.style.top=y+'px';
+    if(axis){
+      const base=stageProjection(object.localToWorld(resizeFace(bounds,axis,-side)));
+      const dx=x-base.x,dy=y-base.y;
+      control.style.cursor=Math.abs(dx)>2*Math.abs(dy)?'ew-resize':Math.abs(dy)>2*Math.abs(dx)?'ns-resize':dx*dy<0?'nesw-resize':'nwse-resize';
+    }
+  }
 }
 function frame(now){requestAnimationFrame(frame);if(playing){seek(Math.min(8,time+Math.min(.05,(now-previous)/1000)));if(time>=8)setPlaying(false);}previous=now;$('clock').value=time.toFixed(2)+' / 8.00 s';
 updateWallCuts();
