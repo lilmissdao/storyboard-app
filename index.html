@@ -22,6 +22,7 @@ nav button{border:0;border-radius:0;background:transparent;padding:12px 9px}nav 
 
 aside{padding:4px;border:0;background:var(--bg)}.toolbar{top:7px;left:7px;right:7px;gap:5px}.toolbar button{background:#101925e8;padding:.35rem .48rem;font-size:12px}.hint{font-size:11px;bottom:6px;padding:.25rem .45rem}
 #editor-preview{margin:0;padding:0;overflow:hidden}#editor-preview summary{padding:6px 8px}
+.preview-actions{padding:7px 8px}
 #editor-preview[open] summary:after{content:'● Live';float:right;color:var(--mint);font-size:11px}
 #inspector details{background:#111a26}#inspector .group>summary{padding:.3rem .45rem;background:#1b2634;border-radius:4px}
 #inspector .rig-panel{border-color:var(--rig-color);padding:4px}
@@ -191,7 +192,7 @@ header{flex:none}
   <div id="object-menu" class="build-menu" hidden><button id="duplicate-object" hidden>Duplicate</button><button id="delete-object">Delete</button></div></section>
   <div class="splitter" id="inspector-divider" role="separator" tabindex="0" aria-label="Resize inspector" aria-controls="inspector-panel" aria-orientation="vertical"></div>
   <aside id="inspector-panel" aria-label="Inspector">
-    <details id="editor-preview" open><summary>Render Preview</summary><canvas id="preview"></canvas></details>
+    <details id="editor-preview" open><summary>Render Preview</summary><canvas id="preview"></canvas><div class="preview-actions"><button id="save-camera-frame" type="button">Save camera frame</button></div></details>
     <div id="inspector"></div>
   </aside>
   <div class="splitter" id="timeline-divider" role="separator" tabindex="0" aria-label="Resize timeline" aria-controls="timeline" aria-orientation="horizontal"></div>
@@ -559,6 +560,7 @@ function makeHole(group,circular){
 const buildItems={
   Wall:g=>{g.userData.wallMesh=box(g,'Wall',[2,2.5,.15],[0,1.25,0],0xc1c1bc);},
   Floor:g=>box(g,'Floor',[2,.06,2],[0,.03,0],0xc8c7bf),
+  Ground:g=>box(g,'Ground',[2,.036,2],[0,.018,0],0xffffff),
   Street:g=>{
     box(g,'Road',[35,.08,9],[0,-.026,0],0x333f49);
     box(g,'Curb',[17,.14,.2],[0,.01,-4.6],0x9d9b96);
@@ -609,6 +611,7 @@ function makeBuildItem(type,id=T.MathUtils.generateUUID()){
   Object.assign(object.userData,{buildType:type,assetId:id});
   buildItems[type](object);
   object.userData.localBounds=new T.Box3().setFromObject(object);
+  if(type==='Ground')object.userData.ground={material:'Grass',scale:1};
   return object;
 }
 // Keep meter-sized trim and hardware while the object's scale stores its overall dimensions.
@@ -647,8 +650,8 @@ function syncFixture(object){
   pane.scale.set((1.2-1.9*trim.x)/1.03,(1.05-1.8*trim.y)/.91,1);
 }
 for(const style of roofStyles)buildItems[style]=g=>makeRoof(g,style);
-const layoutTools=['Wall','Room','Floor',...roofStyles];
-const buildCategories={Structure:['Wall','Room','Floor','Door','Window','Street'],Holes:holeTypes,Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
+const layoutTools=['Wall','Room','Floor','Ground',...roofStyles];
+const buildCategories={Structure:['Wall','Room','Floor','Ground','Door','Window','Street'],Holes:holeTypes,Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
 let buildCategory='Structure', fitRoof=false, buildSearch='';
 const wallStake=new T.Group(), startStake=new T.Group();
 const stakeMaterial=new T.MeshBasicMaterial({color:0x83f4d8,depthTest:false});
@@ -666,6 +669,7 @@ buildGrid.visible=false;scene.add(buildGrid);
 const buildIcons=new Map();
 let placing=null, placementGhost=null, buildStart=null, snapToGrid=true, wallCutsDirty=true;
 function disposeBuildItem(object){
+  clearSurfaceMaps(object);texturedObjects.delete(object);
   object.removeFromParent();
   object.traverse(mesh=>{
     if(mesh.isMesh||mesh.isLine){mesh.geometry.dispose();if(mesh.isMesh)mesh.material.dispose();}
@@ -685,6 +689,7 @@ function addBuildPiece(type,position,scale=v(1,1,1),angle=0){
   while(sceneAssets.some(o=>o.parent&&o.name===item.name))item.name=type+' '+suffix++;
   item.position.copy(position);item.scale.copy(scale);item.rotation.y=angle;
   objects.add(item);sceneAssets.push(item);wallCutsDirty=true;
+  if(item.userData.ground){texturedObjects.add(item);updateSurface(item);}
   return item;
 }
 function layoutPlacement(type,start,end){
@@ -698,6 +703,7 @@ function beginPlacement(type){
   stopPlacement();selected=null;placing=type;
   const model=makeBuildItem(type);
   placementGhost=model;
+  if(model.userData.ground)updateSurface(model);
   model.traverse(mesh=>{
     if(!mesh.isMesh)return;
     mesh.layers.set(1);mesh.material.colorWrite=true;mesh.material.transparent=true;mesh.material.opacity=.46;
@@ -737,6 +743,7 @@ function buildIcon(type){
   if(buildIcons.has(type))return buildIcons.get(type);
   const model=makeBuildItem(type);
   if(isHole(type))model.children[0].material.colorWrite=true;
+  if(model.userData.ground)updateSurface(model);
   const mini=new T.Scene();mini.background=new T.Color(0x18293a);mini.add(model);
   mini.add(new T.HemisphereLight(0xf6f9ff,0xa6a19a,2.1));
   const key=new T.DirectionalLight(0xffffff,2.3);key.position.set(4,7,4);mini.add(key);
@@ -773,7 +780,7 @@ function renderBuildTools(){
     list.replaceChildren(...types.map(type=>{
       const control=button(type,()=>beginPlacement(type));
       const icon=document.createElement('img');icon.alt='';icon.src=buildIcon(type);
-      control.prepend(icon);control.title=isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+type.toLowerCase():'Click the grid to place a '+type.toLowerCase();
+      control.prepend(icon);control.title=isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+(type==='Ground'?'ground patch':type.toLowerCase()):'Click the grid to place a '+type.toLowerCase();
       control.setAttribute('aria-pressed',placing===type);return control;
     }));
     if(!types.length)list.append(heading('No matching build items','span'));
@@ -1033,8 +1040,8 @@ function chartUV(chart,point,[u,vAxis,sign]){
   const y=(point[vAxis]-chart.bounds.min[vAxis])/Math.max(chart.size[vAxis],.00001);
   return new T.Vector2(sign>0?x:1-x,y);
 }
-function configureSurface(mesh,record){
-  mesh.material.onBeforeCompile=shader=>{
+function configureSurface(mesh,record,ground){
+  if(!ground)mesh.material.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>', `
 #ifdef USE_MAP
   vec4 surfacePixel = texture2D(map, vMapUv);
@@ -1096,15 +1103,39 @@ function clearSurfaceMaps(object){
     surfaceCanvases.get(root)?.texture.dispose();surfaceCanvases.delete(root);
   }
 }
-function chartAspect(object,chart){
-  const axis=['Floor',...roofStyles].includes(object.userData.buildType)?'z':'y';
+function chartDimensions(object,chart){
+  const axis=['Floor','Ground',...roofStyles].includes(object.userData.buildType)?'z':'y';
   const width=chart.root.localToWorld(v(chart.size.x,0,0)).distanceTo(chart.root.localToWorld(v()));
   const edge=v();edge[axis]=chart.size[axis];
   const height=chart.root.localToWorld(edge).distanceTo(chart.root.localToWorld(v()));
-  return Math.max(.001,width/Math.max(height,.00001));
+  return {width:Math.max(.00001,width),height:Math.max(.00001,height)};
 }
-function drawSurfaceLayers(record,layers,aspect){
-  const signature=JSON.stringify([aspect,layers,layers.map(layer=>surfaceImages.has(layer.id))]);
+const groundColors={Grass:[76,108,47],Pavement:[126,128,131],Dirt:[127,90,61],Asphalt:[58,63,69]};
+const groundTiles=new Map();
+function groundTile(name){
+  if(name==='Pavement')return pavingMap.image;
+  if(groundTiles.has(name))return groundTiles.get(name);
+  const color=groundColors[name],tile=document.createElement('canvas');
+  tile.width=tile.height=256;
+  const ctx=tile.getContext('2d');
+  ctx.fillStyle='rgb('+color.join(',')+')';ctx.fillRect(0,0,256,256);
+  let seed=42;
+  const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  for(let i=0;i<12500;i++){
+    const x=random()*256,y=random()*256,shade=Math.round((random()-.5)*(name==='Grass'?76:49));
+    const w=1+random()*2,h=1+random()*(name==='Grass'?5:2);
+    ctx.fillStyle='rgb('+color.map(value=>value+shade).join(',')+')';
+    ctx.fillRect(x,y,w,h);
+    if(x+w>256)ctx.fillRect(x-256,y,w,h);
+    if(y+h>256)ctx.fillRect(x,y-256,w,h);
+    if(x+w>256&&y+h>256)ctx.fillRect(x-256,y-256,w,h);
+  }
+  groundTiles.set(name,tile);
+  return tile;
+}
+function drawSurfaceLayers(record,layers,dimensions,ground){
+  const aspect=Math.max(.001,dimensions.width/dimensions.height);
+  const signature=JSON.stringify([aspect,ground&&dimensions,ground,layers,layers.map(layer=>surfaceImages.has(layer.id))]);
   if(record.signature===signature)return;
   record.signature=signature;
   const {canvas,texture}=record;
@@ -1112,13 +1143,20 @@ function drawSurfaceLayers(record,layers,aspect){
   const height=Math.max(256,Math.round(1536*Math.min(1,1/aspect)));
   if(canvas.width!==width||canvas.height!==height){canvas.width=width;canvas.height=height;}
   const ctx=canvas.getContext('2d');ctx.clearRect(0,0,width,height);
+  if(ground){
+    const tile=groundTile(ground.material), pattern=ctx.createPattern(tile,'repeat');
+    pattern.setTransform(new DOMMatrix().scale(width/dimensions.width*ground.scale/tile.width,
+      height/dimensions.height*ground.scale/tile.height));
+    ctx.fillStyle=pattern;ctx.fillRect(0,0,width,height);
+  }
   for(const layer of layers){
     const image=surfaceImages.get(layer.id);
     if(!image)continue;
     const box=layerBox(layer);
     const ratio=(image.width/image.height)/(box.width/box.height*aspect);
-    const w=width*box.width*layer.scale*(layer.fill?1:Math.min(1,ratio));
-    const h=height*box.height*layer.scale*(layer.fill?1:Math.min(1,1/ratio));
+    const physicalTile=ground&&layer.repeat;
+    const w=physicalTile?width*layer.scale/dimensions.width:width*box.width*layer.scale*(layer.fill?1:Math.min(1,ratio));
+    const h=physicalTile?height*layer.scale/dimensions.height*image.height/image.width:height*box.height*layer.scale*(layer.fill?1:Math.min(1,1/ratio));
     const x=(box.x+layer.u)*width-w/2,y=(1-box.y-layer.v)*height-h/2;
     if(layer.repeat){
       const pattern=ctx.createPattern(image,'repeat');
@@ -1129,8 +1167,8 @@ function drawSurfaceLayers(record,layers,aspect){
   texture.needsUpdate=true;
 }
 function updateSurface(object){
-  const layers=layersOf(object);
-  if(!layers.length)return;
+  const layers=layersOf(object),ground=object.userData.ground;
+  if(!layers.length&&!ground)return;
   object.updateWorldMatrix(true,true);
   const drawn=new Set();
   for(const mesh of finishMeshes(object)){
@@ -1142,12 +1180,12 @@ function updateSurface(object){
       canvasRecord={canvas,texture};surfaceCanvases.set(chart.root,canvasRecord);
     }
     if(!drawn.has(chart.root)){
-      drawSurfaceLayers(canvasRecord,layers,chartAspect(object,chart));drawn.add(chart.root);
+      drawSurfaceLayers(canvasRecord,layers,chartDimensions(object,chart),ground);drawn.add(chart.root);
     }
     let record=surfaceMaterials.get(mesh);
     if(!record){
       record={root:chart.root,texture:canvasRecord.texture,originalMap:mesh.material.map,originalCompile:mesh.material.onBeforeCompile};
-      surfaceMaterials.set(mesh,record);configureSurface(mesh,record);
+      surfaceMaterials.set(mesh,record);configureSurface(mesh,record,ground);
     }
     bindSurfaceGeometry(mesh,record,chart);
   }
@@ -1163,7 +1201,7 @@ async function loadSurfaceImages(object,layers){
     }
   }));
   if(object.userData.surfaces!==state||!object.parent)return;
-  if(state.length){texturedObjects.add(object);updateSurface(object);}
+  if(state.length||object.userData.ground){texturedObjects.add(object);updateSurface(object);}
   if(loaded.some(result=>result.status==='rejected'))throw new Error('Some saved surface images could not be loaded');
 }
 function textureThumbnail(image){
@@ -1178,7 +1216,7 @@ function textureThumbnail(image){
 function imageTools(object){
   const panel=document.createElement('div');panel.className='surface-tools';
   panel.append(heading('Surface images','h3'));
-  const layers=layersOf(object), state=selectedSurface(object);
+  const layers=layersOf(object), state=selectedSurface(object), ground=object.userData.ground;
   const changed=()=>{updateSurface(object);markDirty();};
   const file=document.createElement('input');file.type='file';file.accept='image/*';file.multiple=true;
   const status=heading('','output');status.className='surface-status';status.setAttribute('aria-live','polite');
@@ -1198,7 +1236,7 @@ function imageTools(object){
         await imageReference('surface:'+id,imageFile);
         if(!object.parent||!sceneAssets.includes(object))return;
         surfaceImages.set(id,canvas);
-        additions.push({id,name:imageFile.name,auto:true,fill:true,repeat:false,scale:1,u:0,v:0});
+        additions.push({id,name:imageFile.name,auto:!ground,fill:!ground,repeat:!!ground,scale:1,u:0,v:0});
       }catch{failed++;}
     }
     if(additions.length){
@@ -1232,7 +1270,7 @@ function imageTools(object){
       object.userData.surfaces=layersOf(object).filter(item=>item!==layer);
       surfaceImages.delete(layer.id);
       if(layer===state&&objectTool==='image')objectTool='direct';
-      if(!layersOf(object).length)clearSurfaceMaps(object);
+      if(!layersOf(object).length&&!ground)clearSurfaceMaps(object);
       changed();renderUI();
     });
     remove.title='Remove image';remove.className='surface-icon';remove.setAttribute('aria-label','Remove '+layer.name);
@@ -1259,11 +1297,12 @@ function imageTools(object){
     input.title=key==='fill'?'Fill the surface with the selected image':'Tile the selected image';
     input.onchange=()=>{
       state.auto=false;state[key]=input.checked;
+      if(ground&&input.checked)state[key==='fill'?'repeat':'fill']=false;
       if(key==='fill'&&input.checked){
         Object.assign(state,{box:{x:.5,y:.5,width:1,height:1},scale:1,u:0,v:0});
         slider.value=100;scaleValue.value='100%';
       }
-      changed();
+      changed();if(ground)renderUI();
     };
     row.append(input);panel.append(row);
   }
@@ -1277,6 +1316,19 @@ function imageTools(object){
 function finishInspector(object){
   const panel=section('Appearance','Scene Objects/Appearance');
   panel.className='group finish-controls';
+  const ground=object.userData.ground;
+  if(ground){
+    const row=heading('Ground material','label'), material=document.createElement('select');
+    material.append(...Object.keys(groundColors).map(name=>new Option(name,name)));
+    material.value=ground.material;material.setAttribute('aria-label','Ground material');
+    material.onchange=()=>{ground.material=material.value;updateSurface(object);markDirty();};
+    row.append(material);panel.append(row);
+    const scaleRow=heading('Material scale','label'), scale=document.createElement('input'), value=document.createElement('output');
+    scale.type='range';scale.min=10;scale.max=400;scale.value=100*ground.scale;
+    value.value=scale.value+'%';scale.setAttribute('aria-label','Material scale');
+    scale.oninput=()=>{ground.scale=+scale.value/100;value.value=scale.value+'%';updateSurface(object);markDirty();};
+    scaleRow.append(scale,value);panel.append(scaleRow);
+  }
   const readable=object.userData.finish??{};
   const setFinish=(key,value)=>{applyFinish(object,{...object.userData.finish,[key]:value});markDirty();};
   const colorRow=heading('Color','label');
@@ -1299,7 +1351,7 @@ function finishInspector(object){
 function renderUI(){
 wallCutsDirty=true;surfaceUpdates=true;stage.classList.toggle('is-moving-image',objectTool==='image'&&!!selected?.object);
 const tabs=['Workspace','Storyboard','Assets','Screenshots'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
-if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').append(preview.domElement);
+if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').insertBefore(preview.domElement,$('editor-preview').querySelector('.preview-actions'));
 const editing=tab==='Workspace';renderBuildTools();$('editor').classList.toggle('alternate',!editing);
 if(editing){
 const r=rigSelection(), tools=$('tools');
@@ -1315,7 +1367,7 @@ tools.replaceChildren(
   }):[]),
   ...(creatingRig?[button('Use default path',()=>{const type=creatingRig;addRig(type,[[2,2,3],[1,2,2]]);})]:[])
 );
-$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+placing.toLowerCase():'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag selection to move · Click off to deselect · Drag an arrow to stretch':r?'Drag the rig to move its path · Drag a point to edit it':'Drag anywhere to orbit · Click an object to select';
+$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+(placing==='Ground'?'a ground patch':placing.toLowerCase()):'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag selection to move · Click off to deselect · Drag an arrow to stretch':r?'Drag the rig to move its path · Drag a point to edit it':'Drag anywhere to orbit · Click an object to select';
 const inspector=$('inspector');inspector.replaceChildren();
 const objectList=section('Scene Objects','Scene Objects');
 inspector.append(objectList);
@@ -1786,7 +1838,7 @@ function renderScreenshotGallery(el){
   releaseGalleryUrls();
   const project=currentProject(), screenshots=project.screenshots??[];
   el.replaceChildren(heading('Screenshots'));
-  if(!screenshots.length){el.append(heading('Take a screenshot with the camera icon in the Workspace.','p'));return;}
+  if(!screenshots.length){el.append(heading('Use the Workspace camera icon or Save camera frame in Render Preview.','p'));return;}
   const grid=document.createElement('div');grid.className='grid screenshot-gallery';el.append(grid);
   for(const screenshot of [...screenshots].reverse()){
     const card=document.createElement('figure');card.className='card screenshot-card';
@@ -1816,34 +1868,63 @@ function renderScreenshotGallery(el){
     });
   }
 }
+function snapshotPNG(canvas){
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
+    if(blob)resolve(blob);else reject(new Error('Snapshot capture failed'));
+  },'image/png'));
+}
 function workspaceSnapshot(){
   // The workspace camera uses layer 1 for editor guides. Capture the scene on layer 0.
   const mask=view.layers.mask;
   view.layers.set(0);
   try{
     renderWorkspace();
-    return new Promise((resolve,reject)=>renderer.domElement.toBlob(blob=>{
-      if(blob)resolve(blob);else reject(new Error('Screenshot capture failed'));
-    },'image/png'));
+    return snapshotPNG(renderer.domElement);
   }finally{view.layers.mask=mask;}
 }
-$('capture-screenshot').onclick=async()=>{
-  if(tab!=='Workspace'||!stage.clientWidth||!stage.clientHeight)return;
-  const control=$('capture-screenshot'), projectId=currentProject().id;
-  control.disabled=true;
+function cameraSnapshot(t){
+  const size=preview.getSize(new T.Vector2()), ratio=preview.getPixelRatio();
+  updateSceneSurfaces();
   try{
-    const blob=await workspaceSnapshot(), id=T.MathUtils.generateUUID();
+    preview.setPixelRatio(1);
+    preview.setSize(1920,1080,false);
+    evaluate(t);cleanPreview();
+    return snapshotPNG(preview.domElement);
+  }finally{
+    preview.setSize(size.x,size.y,false);
+    preview.setPixelRatio(ratio);
+  }
+}
+async function saveSnapshot(control,capture,defaultName){
+  const projectId=currentProject().id;
+  control.disabled=true;
+  const id=T.MathUtils.generateUUID();
+  try{
+    const blob=await capture();
     await imageReference('screenshot:'+id,blob);
     const saved=storeScreenshotList(projectId,shots=>{
       const names=new Set(shots.map(shot=>shot.name));
-      let number=shots.length+1;while(names.has('Screenshot '+number))number++;
-      return [...shots,{id,name:'Screenshot '+number}];
+      let number=shots.length+1;
+      let name=defaultName??'Screenshot '+number;
+      if(defaultName){
+        for(let suffix=2;names.has(name);suffix++)name=defaultName+' ('+suffix+')';
+      }else{
+        while(names.has(name))name='Screenshot '+(++number);
+      }
+      return [...shots,{id,name}];
     });
-    if(!saved)return;
+    if(!saved){await imageReference('screenshot:'+id,null);return;}
     if(tab==='Workspace'&&currentProject().id===projectId)showScreenshotPreview(blob);
     if(tab==='Screenshots'&&currentProject().id===projectId)renderScreenshotGallery($('alt'));
-  }catch{$('status').textContent='Could not save screenshot in this browser';}
+  }catch{$('status').textContent='Could not save image in this browser';}
   finally{control.disabled=false;}
+}
+$('capture-screenshot').onclick=()=>{
+  if(tab==='Workspace'&&stage.clientWidth&&stage.clientHeight)saveSnapshot($('capture-screenshot'),workspaceSnapshot);
+};
+$('save-camera-frame').onclick=()=>{
+  const t=time;
+  saveSnapshot($('save-camera-frame'),()=>cameraSnapshot(t),'Shot '+(shot()+1)+' frame '+t.toFixed(2)+' s');
 };
 let assetSelection=null;
 let referenceUrl=null;
@@ -1910,7 +1991,7 @@ const projectStoreKey='storyboard-projects-v1';
 let rowHeights={};
 function objectState(object){
   return {name:object.name,type:object.userData.buildType,id:object.userData.assetId,
-    geometryVersion:object.userData.buildType?2:undefined,cutSide:object.userData.cutSide,
+    geometryVersion:object.userData.buildType?2:undefined,ground:object.userData.ground?{...object.userData.ground}:undefined,cutSide:object.userData.cutSide,
     wallMount:object.userData.mount?wallAddress(object.userData.mount.wall):isOpening(object.userData.buildType)?null:undefined,surfaces:layersOf(object).length?layersOf(object).map(layer=>({...layer,box:{...layerBox(layer)}})):undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
     deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
 }
@@ -1943,6 +2024,11 @@ try{
 const currentProject=()=>projects.items.find(p=>p.id===projects.active);
 function applyObjectState(object,state){
   object.name=state.name??object.name;
+  if(object.userData.ground&&state.ground){
+    const {material,scale}=state.ground;
+    if(Object.hasOwn(groundColors,material))object.userData.ground.material=material;
+    if(Number.isFinite(scale))object.userData.ground.scale=T.MathUtils.clamp(scale,.1,4);
+  }
   object.userData.cutSide=state.cutSide;
   object.userData.savedMount=state.wallMount;
   if(state.position)object.position.fromArray(state.position);
@@ -2798,9 +2884,14 @@ function updateSizeHandles(){
     }
   }
 }
+function updateSceneSurfaces(){
+  updateWallCuts();
+  if(!surfaceUpdates)return;
+  surfaceUpdates=false;
+  for(const object of texturedObjects)if(object.parent)updateSurface(object);
+}
 function frame(now){requestAnimationFrame(frame);if(playing){seek(Math.min(8,time+Math.min(.05,(now-previous)/1000)));if(time>=8)setPlaying(false);}previous=now;$('clock').value=time.toFixed(2)+' / 8.00 s';
-updateWallCuts();
-if(surfaceUpdates){surfaceUpdates=false;for(const object of texturedObjects)if(object.parent)updateSurface(object);}
+updateSceneSurfaces();
 evaluate(time);const owner=rigSelection();nodes.forEach((node,i)=>{const point=owner?.points[i];node.visible=!!point&&owner.shot===shot();if(point)node.position.copy(point);});
 focusMarker.visible=!!owner&&owner.shot===shot();aimGuide.visible=focusMarker.visible&&editingFocus;
 if(owner){
