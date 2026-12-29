@@ -357,7 +357,7 @@ const r=rigSelection();
 if(selected.kind==='node'&&r.points.length>2){r.points.splice(selected.index,1);r.anchor=0;dirty=true;select(r);return;}
 if(selected.kind==='node'){$('status').textContent='A path needs at least two points';return;}
 if(r){removeRig(r);dirty=true;select(null);return;}
-if(selected.object){clearSurfaceMaps(selected.object);selected.object.removeFromParent();dirty=true;select(null);}
+if(selected.object){removeSceneObject(selected.object);dirty=true;select(null);}
 }
 function cancelDraft(){draw=null;draftPreview([]);orbit.enabled=true;}
 function resample(c,count){return Array.from({length:count},(_,i)=>c.getPointAt(i/(count-1)));}
@@ -552,6 +552,7 @@ function makeRoof(group,style){
 const holeTypes=['Rectangular hole','Circular hole'];
 const isHole=type=>holeTypes.includes(type);
 const isDoorOrWindow=type=>type==='Door'||type==='Window';
+const isOpening=type=>isHole(type)||isDoorOrWindow(type);
 function makeHole(group,circular){
   const geometry=circular
     ?new T.CylinderGeometry(.5,.5,.3,40).rotateX(Math.PI/2)
@@ -714,16 +715,21 @@ function previewPlacement(target){
   if(startStake.visible)startStake.position.copy(buildStart);
   const [position,scale,angle]=buildStart
     ?layoutPlacement(placing,buildStart,target.position):[target.position,target.scale??v(1,1,1),target.angle];
-  ghost.position.copy(position);ghost.scale.copy(scale);ghost.rotation.y=angle;
+  ghost.position.copy(position);ghost.scale.copy(scale);
+  if(target.rotation)ghost.quaternion.copy(target.rotation);else ghost.rotation.y=angle;
 }
 function finishPlacement(target){
   if(!target)return;
   const end=target.position;
   let start=buildStart;
   if(start&&(start.distanceTo(end)<.1||placing!=='Wall'&&(Math.abs(start.x-end.x)<.1||Math.abs(start.z-end.z)<.1)))start=null;
-  const [position,scale,angle]=start?layoutPlacement(placing,start,end):[end,target.scale??v(1,1,1),target.angle];
+  const [position,scale,angle]=start?layoutPlacement(placing,start,end):[end,target.scale??v(1,1,1),target.angle??0];
   const object=addBuildPiece(placing,position,scale,angle);
   if(isHole(placing))object.userData.cutSide=target.cutSide;
+  if(target.wall){
+    object.quaternion.copy(target.wall.getWorldQuaternion(new T.Quaternion()));
+    mountOpening(object,target.wall);
+  }
   dirty=true;select(null);
 }
 function buildIcon(type){
@@ -788,6 +794,75 @@ function renderBuildTools(){
 function activeBuildWalls(){
   return sceneAssets.filter(o=>o.parent).flatMap(o=>o.userData.roomWalls??(o.userData.wallMesh?[o]:[])).filter(wall=>wall.visible);
 }
+function wallAddress(wall){
+  const side=wall.userData.roomSide;
+  return {id:(side===undefined?wall:wall.parent).userData.assetId,side};
+}
+function mountOpening(opening,wall){
+  wall.updateWorldMatrix(true,false);
+  opening.userData.mount={wall,matrix:wall.matrixWorld.clone(),rotation:wall.getWorldQuaternion(new T.Quaternion())};
+  alignOpening(opening);
+}
+function alignOpening(opening){
+  const wall=opening.userData.mount?.wall;
+  if(!wall)return;
+  const local=wall.worldToLocal(opening.position.clone());
+  local.z=0;
+  opening.position.copy(wall.localToWorld(local));
+  opening.updateMatrixWorld(true);
+}
+function updateMountedOpenings(){
+  objects.updateMatrixWorld(true);
+  for(const opening of sceneAssets){
+    const mount=opening.userData.mount;
+    if(!opening.parent||!mount||mount.matrix.equals(mount.wall.matrixWorld))continue;
+    const next=mount.wall.matrixWorld;
+    const rotation=mount.wall.getWorldQuaternion(new T.Quaternion());
+    opening.position.applyMatrix4(mount.matrix.clone().invert()).applyMatrix4(next);
+    opening.quaternion.premultiply(rotation.clone().multiply(mount.rotation.clone().invert()));
+    opening.updateMatrixWorld(true);
+    mount.matrix.copy(next);mount.rotation.copy(rotation);
+  }
+}
+function restoreWallMounts(){
+  objects.updateMatrixWorld(true);
+  const walls=activeBuildWalls();
+  for(const opening of sceneAssets){
+    if(!opening.parent||!isOpening(opening.userData.buildType))continue;
+    const address=opening.userData.savedMount;
+    const wall=address?walls.find(w=>{
+      const key=wallAddress(w);
+      return key.id===address.id&&key.side===address.side;
+    }):address===undefined?findOpeningWall(opening,walls):null;
+    if(wall)mountOpening(opening,wall);
+  }
+  wallCutsDirty=true;
+}
+function findOpeningWall(opening,walls=activeBuildWalls()){
+  if(opening.userData.mount)return opening.userData.mount.wall;
+  let best=null,distance=Infinity;
+  for(const wall of walls){
+    const inverse=wall.matrixWorld.clone().invert();
+    if(!wallOpening(opening,inverse))continue;
+    const gap=Math.abs(opening.position.clone().applyMatrix4(inverse).z);
+    if(gap<distance){best=wall;distance=gap;}
+  }
+  return best;
+}
+function detachWallOpenings(wall){
+  for(const opening of sceneAssets){
+    if(!opening.parent||opening.userData.mount?.wall!==wall)continue;
+    delete opening.userData.mount;
+    if(isHole(opening.userData.buildType)){
+      const mesh=opening.children[0];
+      mesh.position.z=0;mesh.scale.z=1;mesh.visible=true;
+    }
+  }
+}
+function removeSceneObject(object){
+  for(const wall of object.userData.roomWalls??[object])detachWallOpenings(wall);
+  clearSurfaceMaps(object);object.removeFromParent();
+}
 // Split a convex panel along one cutter edge, keeping both halves.
 function splitPanel(panel,a,b){
   const inside=[],outside=[];
@@ -837,21 +912,49 @@ function wallOpening(opening,inverse){
   }
   return {outline,back:Math.max(-.075,bounds.min.z),front:Math.min(.075,bounds.max.z)};
 }
+const wallFace=[[-1,0],[1,0],[1,2.5],[-1,2.5]].map(([x,y])=>new T.Vector2(x,y));
+const openingCuts=new WeakMap();
+function mountedHoleCut(opening,wall,cut){
+  let outline=cut.outline;
+  for(let i=0;i<wallFace.length&&outline.length>=3;i++){
+    [outline]=splitPanel(outline,wallFace[i],wallFace[(i+1)%wallFace.length]);
+  }
+  if(outline.length<3)return;
+  const mesh=opening.children[0];
+  mesh.visible=true;
+  openingCuts.set(opening,{...cut,outline,wall});
+
+  const toLocal=opening.matrixWorld.clone().invert().multiply(wall.matrixWorld);
+  const back=v(0,0,cut.back).applyMatrix4(toLocal).z,front=v(0,0,cut.front).applyMatrix4(toLocal).z;
+  mesh.position.z=(back+front)/2;
+  mesh.scale.z=Math.abs(front-back)/.3;
+}
 function updateWallCuts(){
   if(!wallCutsDirty)return;
   wallCutsDirty=false;
-  const openings=sceneAssets.filter(o=>o.parent&&(isHole(o.userData.buildType)||isDoorOrWindow(o.userData.buildType)));
-  objects.updateMatrixWorld(true);
+  updateMountedOpenings();
+  const openings=sceneAssets.filter(o=>o.parent&&isOpening(o.userData.buildType));
+  for(const opening of openings){
+    openingCuts.delete(opening);
+    if(opening.userData.mount&&isHole(opening.userData.buildType))opening.children[0].visible=false;
+  }
   for(const wall of activeBuildWalls()){
     const inverse=wall.matrixWorld.clone().invert(),mesh=wall.userData.wallMesh;
-    const holes=openings.map(opening=>wallOpening(opening,inverse)).filter(Boolean);
+    const holes=[];
+    for(const opening of openings){
+      const host=opening.userData.mount?.wall;
+      if(host&&host!==wall)continue;
+      const cut=wallOpening(opening,inverse);
+      if(!cut)continue;
+      holes.push(cut);
+      if(host&&isHole(opening.userData.buildType))mountedHoleCut(opening,wall,cut);
+    }
     const signature=JSON.stringify(holes);
     if(mesh.userData.cuts===signature||(!holes.length&&mesh.userData.cuts===undefined))continue;
     mesh.userData.cuts=signature;
     mesh.geometry.dispose();
     if(!holes.length){mesh.geometry=new T.BoxGeometry(2,2.5,.15);continue;}
     const layers=[...new Set([-.075,.075,...holes.flatMap(h=>[h.back,h.front])])].sort((a,b)=>a-b);
-    const wallFace=[[-1,0],[1,0],[1,2.5],[-1,2.5]].map(([x,y])=>new T.Vector2(x,y));
     const panels=[];
     for(let i=1;i<layers.length;i++){
       const back=layers[i-1],front=layers[i],middle=(back+front)/2;
@@ -1224,7 +1327,7 @@ if(selected?.object){
   const title=heading('','summary');title.append(editableTitle(object));properties.append(title);
   properties.ontoggle=()=>{if(properties.isConnected)transformOpen=properties.open;};
   objectList.append(properties);
-  for(const key of ['x','y','z'])properties.append(number('Position '+key.toUpperCase(),object.position[key],n=>object.position[key]=n));
+  for(const key of ['x','y','z'])properties.append(number('Position '+key.toUpperCase(),object.position[key],n=>{object.position[key]=n;alignOpening(object);}));
   const turn=hole?'z':'y';
   properties.append(number(hole?'Tilt (°)':'Turn (°)',T.MathUtils.radToDeg(object.rotation[turn]),n=>object.rotation[turn]=T.MathUtils.degToRad(n),1));
   if(!hole)for(const [axis,label] of [['x','Pitch'],['z','Roll']]){
@@ -1806,7 +1909,8 @@ const projectStoreKey='storyboard-projects-v1';
 let rowHeights={};
 function objectState(object){
   return {name:object.name,type:object.userData.buildType,id:object.userData.assetId,
-    geometryVersion:object.userData.buildType?2:undefined,cutSide:object.userData.cutSide,surfaces:layersOf(object).length?layersOf(object).map(layer=>({...layer,box:{...layerBox(layer)}})):undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
+    geometryVersion:object.userData.buildType?2:undefined,cutSide:object.userData.cutSide,
+    wallMount:object.userData.mount?wallAddress(object.userData.mount.wall):isOpening(object.userData.buildType)?null:undefined,surfaces:layersOf(object).length?layersOf(object).map(layer=>({...layer,box:{...layerBox(layer)}})):undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
     deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
 }
 const baseObjectStates=baseSceneAssets.map(objectState);
@@ -1817,6 +1921,7 @@ function rigState(r){return {
       speedProfile:r.speedProfile?structuredClone(r.speedProfile):undefined,angle:r.angle,decay:r.decay
     };}
 function serializeProject(){
+  updateMountedOpenings();
   return {
     sky:{...sky},
     rigs:rigs.map(rigState),
@@ -1837,6 +1942,7 @@ const currentProject=()=>projects.items.find(p=>p.id===projects.active);
 function applyObjectState(object,state){
   object.name=state.name??object.name;
   object.userData.cutSide=state.cutSide;
+  object.userData.savedMount=state.wallMount;
   if(state.position)object.position.fromArray(state.position);
   if(state.rotation)object.rotation.fromArray(state.rotation);
   if(state.scale)object.scale.fromArray(state.scale);
@@ -1908,6 +2014,7 @@ function loadProject(project){
     if(!Object.hasOwn(buildItems,saved.type))continue;
     const object=makeBuildItem(saved.type,saved.id);applyObjectState(object,saved);sceneAssets.push(object);
   }
+  restoreWallMounts();
   for(const r of [...rigs])removeRig(r);
   for(const d of data.rigs??[]){
     if(d.type==='camera'&&rigs.some(r=>r.type==='camera'&&r.shot===d.shot))continue;
@@ -1996,9 +2103,9 @@ function placementTarget(e){
       const cutSide=local.z<0?-1:1;
       local.z=0;
       const position=wall.localToWorld(local);
-      const direction=v(1,0,0).transformDirection(wall.matrixWorld);
-      position.y-=isWindow?.525:hole?0:1.075;
-      return {position,angle:Math.atan2(-direction.z,direction.x),cutSide};
+      const rotation=wall.getWorldQuaternion(new T.Quaternion());
+      position.add(v(0,isWindow?-.525:hole?0:-1.075,0).applyQuaternion(rotation));
+      return {position,rotation,cutSide,wall};
     }
     if(hole)return null;
   }
@@ -2071,14 +2178,14 @@ function pickSceneObject(candidates=sceneAssets,maxDistance=Infinity){
         if(part===wallHit.asset)break;
         if(isHole(part.userData.buildType)){
           const wall=wallHit.wall;
-          if(wallOpening(part,wall.matrixWorld.clone().invert()))return part;
+          if(findOpeningWall(part)===wall)return part;
         }
         if(isDoorOrWindow(part.userData.buildType)){
           const wall=wallHit.wall;
           const center=wall.worldToLocal(part.getWorldPosition(v()));
           const surface=wall.worldToLocal(hit.point.clone());
           const normal=v(0,0,1).transformDirection(wall.matrixWorld.clone().invert().multiply(part.matrixWorld));
-          if(Math.abs(center.z)<=.1&&Math.abs(surface.z)<=.075+1e-5&&Math.abs(normal.z)>=.998)return part;
+          if((!part.userData.mount||part.userData.mount.wall===wall)&&Math.abs(center.z)<=.1&&Math.abs(surface.z)<=.075+1e-5&&Math.abs(normal.z)>=.998)return part;
         }
         return wallHit.asset;
       }
@@ -2125,7 +2232,7 @@ function beginSceneDrag(e){
   const object=item?.object;
   let normal=kind==='object'&&!e.shiftKey&&Math.abs(ray.ray.direction.y)>.06?v(0,1,0):cameraPlane;
   if(object&&(isDoorOrWindow(object.userData.buildType)||isHole(object.userData.buildType))){
-    const wall=activeBuildWalls().find(w=>wallOpening(object,w.matrixWorld.clone().invert()));
+    const wall=findOpeningWall(object);
     if(wall)normal=v(0,0,1).applyNormalMatrix(new T.Matrix3().getNormalMatrix(wall.matrixWorld));
   }
   const plane=new T.Plane().setFromNormalAndCoplanarPoint(normal,point);
@@ -2146,7 +2253,7 @@ function moveSceneDrag(e){
   const delta=point.sub(drag.start);
   if(drag.kind==='object'){
     drag.item.object.position.copy(drag.position).add(delta);
-    drag.item.object.updateMatrixWorld(true);
+    alignOpening(drag.item.object);drag.item.object.updateMatrixWorld(true);
   }else if(drag.kind==='rig'){
     drag.rig.points.forEach((p,i)=>p.copy(drag.points[i]).add(delta));
   }else if(drag.kind==='node'){
@@ -2169,7 +2276,13 @@ function finishSceneDrag(cancel=false){
       drag.rig.points.forEach((p,i)=>p.copy(drag.points[i]));
       Object.assign(drag.rig,{focus:drag.focus.position,target:drag.focus.target,rotation:drag.focus.rotation});
     }
-    dirty=drag.wasDirty;
+    dirty=drag.wasDirty;wallCutsDirty=true;surfaceUpdates=true;
+  }else if(drag.moved&&drag.item?.object){
+    const object=drag.item.object;
+    if(!object.userData.mount&&isOpening(object.userData.buildType)){
+      const wall=findOpeningWall(object);
+      if(wall)mountOpening(object,wall);
+    }
   }
   if(drag.moved)renderUI();
 }
@@ -2194,8 +2307,8 @@ function commitWallErase(e){
   const {hits}=wallErase;cancelWallErase();
   if(!hits.size)return;
   for(const wall of hits){
-    if(wall.parent===objects)wall.removeFromParent();
-    else wall.visible=false;
+    if(wall.parent===objects)removeSceneObject(wall);
+    else{detachWallOpenings(wall);wall.visible=false;}
   }
   if(selected?.object&&!selected.object.parent)selected=null;
   markDirty();renderUI();
@@ -2502,6 +2615,35 @@ const sizeControls=$('size-controls');
 const boundsGeometry=new T.BoxGeometry(1,1,1);
 const sizeOutline=new T.LineSegments(new T.EdgesGeometry(boundsGeometry),new T.LineBasicMaterial({color:0x72f3dd,depthTest:false,transparent:true,opacity:.8}));
 boundsGeometry.dispose();sizeOutline.layers.set(1);sizeOutline.renderOrder=20;sizeOutline.visible=false;scene.add(sizeOutline);
+const cutOutline=new T.LineSegments(new T.BufferGeometry(),sizeOutline.material);
+cutOutline.layers.set(1);cutOutline.renderOrder=20;cutOutline.matrixAutoUpdate=false;cutOutline.visible=false;scene.add(cutOutline);
+let outlinedCut=null;
+function showCutOutline(cut){
+  cutOutline.visible=!!cut;
+  if(!cut)return;
+  cutOutline.matrix.copy(cut.wall.matrixWorld);cutOutline.matrixWorldNeedsUpdate=true;
+  if(cut===outlinedCut)return;
+  outlinedCut=cut;
+  const vertices=[];
+  const {outline,back,front}=cut;
+  for(let i=0;i<outline.length;i++){
+    const a=outline[i],b=outline[(i+1)%outline.length];
+    for(const depth of [back,front])vertices.push(a.x,a.y,depth,b.x,b.y,depth);
+    if(outline.length<=4||i%Math.ceil(outline.length/4)===0)vertices.push(a.x,a.y,back,a.x,a.y,front);
+  }
+  cutOutline.geometry.dispose();
+  cutOutline.geometry=new T.BufferGeometry();
+  cutOutline.geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+}
+function selectionBounds(object,cut){
+  if(!cut)return objectLocalBounds(object);
+  const transform=object.matrixWorld.clone().invert().multiply(cut.wall.matrixWorld);
+  const bounds=new T.Box3();
+  for(const point of cut.outline){
+    for(const depth of [cut.back,cut.front])bounds.expandByPoint(v(point.x,point.y,depth).applyMatrix4(transform));
+  }
+  return bounds;
+}
 function objectLocalBounds(object){
   if(object.userData.localBounds)return object.userData.localBounds;
   object.updateWorldMatrix(true,true);
@@ -2534,28 +2676,41 @@ function resizeFace(bounds,axis,side){
   return point;
 }
 function beginSizeEdit(object,axis,side){
-  const bounds=objectLocalBounds(object);
+  const cut=openingCuts.get(object);
+  const bounds=selectionBounds(object,cut);
   const center=bounds.getCenter(v());
-  const fixedDepth=isDoorOrWindow(object.userData.buildType);
+  const fixedDepth=isDoorOrWindow(object.userData.buildType)||!!cut;
+  const scale=object.scale.clone();
+  if(cut&&axis){
+    const size=bounds.getSize(v());
+    const unit=objectLocalBounds(object).getSize(v())[axis];
+    scale[axis]=size[axis]*scale[axis]/unit;
+  }
   const anchorPoint=axis?resizeFace(bounds,axis,-side):isHole(object.userData.buildType)?center:bounds.min.clone();
   if(fixedDepth)anchorPoint.z=center.z;
   const corner=axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
   const base=stageProjection(object.localToWorld(anchorPoint.clone()));
   const projection=corner?new T.Vector2(corner.x-base.x,corner.y-base.y):new T.Vector2();
-  return {object,axis,anchorPoint,fixedDepth,projection,scale:object.scale.clone(),position:object.position.clone()};
+  return {object,axis,anchorPoint,fixedDepth,projection,scale,cut,originalScale:object.scale.clone(),position:object.position.clone()};
 }
 function applySizeEdit(edit,factor){
-  const {object,axis,anchorPoint,fixedDepth,scale,position}=edit;
-  object.scale.copy(scale);
-  if(axis)object.scale[axis]=Math.max(.001,scale[axis]*factor);
+  const {object,axis,anchorPoint,fixedDepth,scale,position,cut,originalScale}=edit;
+  object.scale.copy(originalScale);
+  if(axis){
+    object.scale[axis]=Math.max(.001,originalScale[axis]+scale[axis]*(factor-1));
+    if(cut&&axis==='z'){
+      const wallDepth=.15*v(0,0,1).applyMatrix3(new T.Matrix3().setFromMatrix4(cut.wall.matrixWorld)).length();
+      object.scale.z=T.MathUtils.clamp(scale.z*factor,.001,wallDepth/.3);
+    }
+  }
   else{
     const minScale=fixedDepth?Math.min(scale.x,scale.y):Math.min(scale.x,scale.y,scale.z);
     object.scale.multiplyScalar(Math.max(.001/minScale,factor));
     if(fixedDepth)object.scale.z=scale.z;
   }
-  const shift=anchorPoint.clone().multiply(scale.clone().sub(object.scale)).applyQuaternion(object.quaternion);
+  const shift=anchorPoint.clone().multiply(originalScale.clone().sub(object.scale)).applyQuaternion(object.quaternion);
   object.position.copy(position).add(shift);
-  syncFixture(object);
+  alignOpening(object);syncFixture(object);
   object.updateMatrixWorld(true);markDirty();
 }
 let sizeDrag=null;
@@ -2563,7 +2718,7 @@ function finishSizeDrag(cancel=false){
   if(!sizeDrag)return;
   const drag=sizeDrag;sizeDrag=null;orbit.enabled=true;
   if(cancel&&drag.moved){
-    drag.object.position.copy(drag.position);drag.object.scale.copy(drag.scale);
+    drag.object.position.copy(drag.position);drag.object.scale.copy(drag.originalScale);
     syncFixture(drag.object);drag.object.updateMatrixWorld(true);
     dirty=drag.wasDirty;wallCutsDirty=true;surfaceUpdates=true;
   }
@@ -2607,11 +2762,15 @@ function updateSizeHandles(){
   const object=selected?.object,rig=rigSelection();
   const target=object??(selected?.kind==='node'?nodes[selected.index]:rig?.icon);
   const enabled=!!(target?.parent&&target.visible&&(!rig||rig.shot===shot())&&stage.clientWidth&&tab==='Workspace');
-  sizeOutline.visible=enabled;sizeControls.hidden=!enabled||!object||!!sceneDrag;
-  if(!enabled)return;
+  const cut=enabled&&object?openingCuts.get(object):null;
+  const missingCut=object?.userData.mount&&isHole(object.userData.buildType)&&!cut;
+  showCutOutline(cut);
+  sizeOutline.visible=enabled&&!cut&&!missingCut;
+  sizeControls.hidden=!enabled||!object||!!sceneDrag||!!missingCut;
+  if(!enabled||missingCut)return;
   view.updateMatrixWorld();
   target.updateWorldMatrix(true,false);
-  const bounds=objectLocalBounds(target),center=bounds.getCenter(v()),dimensions=bounds.getSize(v());
+  const bounds=selectionBounds(target,cut),center=bounds.getCenter(v()),dimensions=bounds.getSize(v());
   sizeOutline.matrixAutoUpdate=false;
   sizeOutline.matrix.copy(target.matrixWorld).multiply(new T.Matrix4().compose(center,new T.Quaternion(),dimensions));
   sizeOutline.matrixWorldNeedsUpdate=true;
@@ -2623,7 +2782,7 @@ function updateSizeHandles(){
     const {x,y,z}=pixel??{x:-1,y:-1,z:0};
     const overlaps=occupied.some(point=>Math.hypot(point.x-x,point.y-y)<18);
     control.hidden=sizeDrag?.control!==control&&(x<0||x>stage.clientWidth||y<0||y>stage.clientHeight||
-      z< -1||z>1||fixedDepth&&axis==='z'||overlaps);
+      z< -1||z>1||fixedDepth&&axis==='z'||cut&&axis==='z'&&side===(object.userData.cutSide??1)||overlaps);
     if(control.hidden)continue;
     occupied.push(pixel);
     control.style.left=x+'px';control.style.top=y+'px';
