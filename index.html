@@ -141,10 +141,16 @@ header{flex:none}
 .screenshot-card{overflow:hidden;margin:0;background:var(--panel)}
 .screenshot-card img{object-fit:contain;background:#07090e}
 .screenshot-card .row{justify-content:space-between}.screenshot-card a{color:var(--mint)}
+.screenshot-actions{display:flex;align-items:center;gap:8px}.screenshot-actions button{padding:3px 6px}
+.view-pan{position:absolute;z-index:3;right:10px;bottom:calc(var(--catalog-height, 108px) + 14px);display:grid;grid-template-columns:repeat(3,25px);grid-template-rows:repeat(3,24px);gap:2px;padding:3px;background:#121d2a;border:1px solid #788993;border-radius:7px;opacity:.65;user-select:none}
+.view-pan:hover,.view-pan:focus-within{opacity:1}.view-pan button{padding:0;color:#eaf4f7;font-size:16px;line-height:1}
+.view-pan [data-pan=up]{grid-area:1/2}.view-pan [data-pan=left]{grid-area:2/1}.view-pan [data-pan=right]{grid-area:2/3}.view-pan [data-pan=down]{grid-area:3/2}
+.rig-panel:not([open])>summary{cursor:pointer}
+
 .build-tabs button{padding:2px 7px;font-size:11px}
 .build-options{display:flex;gap:8px;flex-wrap:wrap}.build-options label[hidden]{display:none}
 .build-menu{position:absolute;z-index:6;background:#122031;border:1px solid #526677;border-radius:7px;padding:5px}
-.build-menu button{display:block;width:100%;text-align:left}
+.build-menu button{display:block;width:100%;text-align:left}.build-menu button[hidden]{display:none}
 .stage.is-erasing canvas{cursor:crosshair}
 
 .finish-controls{margin:.65rem 0 0}
@@ -170,7 +176,14 @@ header{flex:none}
   <div id="project-feedback" role="status"></div>
 </dialog>
 <main id="editor">
-  <section class="stage" id="stage"><div class="toolbar" id="tools"></div><button class="snapshot-button" id="capture-screenshot" aria-label="Take workspace screenshot" title="Take workspace screenshot"><span class="snapshot-camera" aria-hidden="true"></span></button><figure class="snapshot-toast" id="snapshot-toast" hidden><img alt="Screenshot captured"></figure><div class="stage-labels" id="stage-labels" aria-hidden="true"></div><div class="hint" id="hint"></div><div id="size-controls" hidden></div><div id="build-tools" hidden></div><div id="object-menu" class="build-menu" hidden><button id="delete-object">Delete</button></div></section>
+  <section class="stage" id="stage"><div class="toolbar" id="tools"></div><button class="snapshot-button" id="capture-screenshot" aria-label="Take workspace screenshot" title="Take workspace screenshot"><span class="snapshot-camera" aria-hidden="true"></span></button><figure class="snapshot-toast" id="snapshot-toast" hidden><img alt="Screenshot captured"></figure><div class="stage-labels" id="stage-labels" aria-hidden="true"></div><div class="hint" id="hint"></div><div id="size-controls" hidden></div><div id="build-tools" hidden></div>
+  <div class="view-pan" role="group" aria-label="Pan workspace view">
+    <button data-pan="up" aria-label="Pan up" title="Pan up">↑</button>
+    <button data-pan="left" aria-label="Pan left" title="Pan left">←</button>
+    <button data-pan="right" aria-label="Pan right" title="Pan right">→</button>
+    <button data-pan="down" aria-label="Pan down" title="Pan down">↓</button>
+  </div>
+  <div id="object-menu" class="build-menu" hidden><button id="duplicate-object" hidden>Duplicate</button><button id="delete-object">Delete</button></div></section>
   <div class="splitter" id="inspector-divider" role="separator" tabindex="0" aria-label="Resize inspector" aria-controls="inspector-panel" aria-orientation="vertical"></div>
   <aside id="inspector-panel" aria-label="Inspector">
     <details id="editor-preview" open><summary>Render Preview</summary><canvas id="preview"></canvas></details>
@@ -204,7 +217,26 @@ for(const output of [renderer,preview]){output.shadowMap.enabled=true;output.sha
 stage.append(renderer.domElement);
 const view=new T.PerspectiveCamera(47,1,.1,100);view.position.set(6.4,4.8,7.9);
 const shotCamera=new T.PerspectiveCamera(39,16/9,.08,100);
-const orbit=new OrbitControls(view,renderer.domElement);orbit.target.set(0,1,0);orbit.enableDamping=true;orbit.saveState();
+const orbit=new OrbitControls(view,renderer.domElement);orbit.target.set(0,1,0);orbit.enableDamping=true;orbit.maxPolarAngle=Math.PI/2;orbit.saveState();
+function keepViewAboveGround(){
+  const lift=Math.max(0,-orbit.target.y,.05-view.position.y);
+  if(lift){orbit.target.y+=lift;view.position.y+=lift;}
+}
+function resetWorkspaceView(){
+  const damping=orbit.enableDamping;
+  orbit.enableDamping=false;
+  orbit.update();orbit.reset();
+  orbit.enableDamping=damping;
+  keepViewAboveGround();
+}
+for(const [direction,x,y] of [['up',0,1],['down',0,-1],['left',-1,0],['right',1,0]]){
+  document.querySelector('[data-pan='+direction+']').onclick=()=>{
+    const step=view.position.distanceTo(orbit.target)*.075;
+    const shift=v(x,y,0).applyQuaternion(view.quaternion).multiplyScalar(step);
+    view.position.add(shift);orbit.target.add(shift);
+    keepViewAboveGround();view.updateMatrixWorld();
+  };
+}
 const gizmo=new TransformControls(view,renderer.domElement);const helper=gizmo.getHelper();helper.traverse(o=>o.layers.set(1));gizmo.getRaycaster().layers.enable(1);gizmo.setSize(.52);view.layers.enable(1);scene.add(helper);
 const dragAnchor=v(), dragPoint=v();
 gizmo.addEventListener('dragging-changed',e=>{
@@ -306,7 +338,7 @@ const lamp=type==='light'?new T.SpotLight(0xffbd78,75,22,.52,.58,1.5):null;
 if(lamp){lamp.castShadow=true;lamp.shadow.mapSize.set(1024,1024);lamp.shadow.bias=-.0005;scene.add(lamp,lamp.target);}
 return {kind:'rig',id:T.MathUtils.generateUUID(),name,color,icon,lens,root,line,lamp,beam,labels,type,points:points.map(p=>v(...p)),anchor:0,shape:'curve',fov:39,endFov:null,power:75,hue:'#ffbd78',soft:.58,target:'Point',focus:[-.35,1.05,0],rotation:[0,0,0],travel:null,start:0,ease:.85,peak:.5,angle:30,decay:1.5};}
 let rigs=[rig('Camera 01',0x61dcf5,[[3,1.7,4.6],[1.5,1.53,3.65],[.1,1.48,3.15]],'camera'),rig('Light 02',0xffba55,[[-3,3.6,2],[-.9,3.0,2.65],[2,2.44,1.5]],'light'),rig('Camera 02',0x61dcf5,[[.75,1.5,-3.5],[.92,1.58,-3.53]],'camera')];
-rigs.forEach((r,i)=>r.shot=i===2?1:0);let selected=rigs[1],tab='Workspace',time=0,playing=false,previous=0,dirty=false,isolated=false,draw=null,serial=3,resetRig=null,pickingFocus=false,preferredNodes=5,creatingRig=false,editingFocus=false;
+rigs.forEach((r,i)=>r.shot=i===2?1:0);let selected=rigs[1],tab='Workspace',time=0,playing=false,previous=0,dirty=false,isolated=false,draw=null,resetRig=null,pickingFocus=false,preferredNodes=5,creatingRig=false,editingFocus=false;
 const anchor=new T.Object3D();scene.add(anchor);let nodes=[];
 let rigMoverVisible=false;
 const moverOffset=v();
@@ -326,7 +358,7 @@ function activeTab(t){
     objectTool='resize';
   }
   if(t!=='Assets'&&referenceUrl){URL.revokeObjectURL(referenceUrl);referenceUrl=null;}
-  if(t!=='Screenshot')releaseGalleryUrls();
+  if(t!=='Screenshots')releaseGalleryUrls();
   editingFocus=false;rigMoverVisible=false;
   cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;tab=t;
   renderUI();
@@ -378,10 +410,43 @@ if(selected.kind==='node'){
 anchor.quaternion.identity();gizmo.setMode('translate');gizmo.attach(anchor);
 }
 function showSave(){if(dirty){wallCutsDirty=true;surfaceUpdates=true;}$('status').textContent=dirty?'Unsaved changes':'';}
+function nextRigName(type){
+  const prefix=type==='light'?'Light':'Camera';
+  const numbers=rigs.filter(r=>r.type===type).map(r=>Number(r.name.match(/^\D+?\s+(\d+)/)?.[1]??0));
+  return prefix+' '+String(Math.max(0,...numbers)+1).padStart(2,'0');
+}
+function addLight(){
+  const count=rigs.filter(r=>r.shot===shot()&&r.type==='light').length;
+  const center=orbit.target.clone().add(v(-1.4+count*.55,0,.7));
+  center.y=Math.max(2.6,center.y+1.6);
+  addRig('light',[center.toArray(),center.clone().add(v(1.1,0,-.75)).toArray()]);
+}
+function duplicateRig(source){
+  if(!source)return;
+  const targetShot=source.type==='camera'?1-source.shot:source.shot;
+  const existing=source.type==='camera'?rigs.find(r=>r.type==='camera'&&r.shot===targetShot):null;
+  if(existing&&!window.confirm('Replace '+existing.name+' in Shot '+(targetShot+1)+' with a copy of '+source.name+'?'))return;
+  const state=rigState(source), {shape}=state;
+  const offset=source.type==='light'?v(.45,0,.2):v();
+  const points=source.points.map(point=>point.clone().add(offset).toArray());
+  const copy=rig(nextRigName(source.type),source.color,points,source.type);
+  delete state.id;delete state.name;delete state.points;
+  const ratio=shotLength({shot:targetShot})/shotLength(source);
+  Object.assign(copy,state,{shot:targetShot,shape,start:source.start*ratio,travel:source.travel===null?null:source.travel*ratio});
+  if(copy.speedProfile&&ratio!==1){
+    copy.speedProfile.max/=ratio;
+    for(const point of copy.speedProfile.points)point[1]/=ratio;
+  }
+  if(existing)removeRig(existing);
+  rigs.splice(rigs.indexOf(source)+1,0,copy);
+  dirty=true;
+  if(targetShot!==shot())seek(shotOrigin(copy));
+  select(copy);
+}
 function addRig(type,points,shape='curve',replaceRig=null){
 const existing=replaceRig??(type==='camera'?rigs.find(r=>r.type==='camera'&&r.shot===shot()):null);
 if(existing){existing.points=points.map(p=>v(...p));existing.shape=shape;existing.anchor=0;dirty=true;select(existing);return;}
-const r=rig((type==='light'?'Light ':'Camera ')+String(serial++).padStart(2,'0'),type==='light'?0xffba55:0x61dcf5,points,type);r.shot=shot();r.shape=shape;rigs.push(r);dirty=true;select(r);}
+const r=rig(nextRigName(type),type==='light'?0xffba55:0x61dcf5,points,type);r.shot=shot();r.shape=shape;rigs.push(r);dirty=true;select(r);}
 function startPath(shape){
 const type=creatingRig||resetRig?.type||rigSelection()?.type;
 if(!type)return;
@@ -1062,17 +1127,17 @@ function finishInspector(object){
 }
 function renderUI(){
 wallCutsDirty=true;surfaceUpdates=true;stage.classList.toggle('is-moving-image',objectTool==='image'&&!!selected?.object);
-const tabs=['Workspace','Storyboard','Assets','Screenshot'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
+const tabs=['Workspace','Storyboard','Assets','Screenshots'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
 if(tab!=='Storyboard'&&preview.domElement.parentElement!==$('editor-preview'))$('editor-preview').append(preview.domElement);
 const editing=tab==='Workspace';renderBuildTools();$('editor').classList.toggle('alternate',!editing);
 if(editing){
 const r=rigSelection(), tools=$('tools');
 const newRig=type=>{select(null);creatingRig=type;renderUI();};
 tools.replaceChildren(
-  button('Reset view',()=>{editingFocus=false;orbit.reset();handleSelection();$('hint').textContent='Default workspace view restored';}),
+  button('Reset view',()=>{editingFocus=false;resetWorkspaceView();handleSelection();$('hint').textContent='Default workspace view restored';}),
   button(isolated?'Exit isolation':'Isolate',()=>{isolated=!isolated;renderUI();}),
   ...(r?[button(r.type==='light'?'Reset light path':'Reset camera path',resetPath),button('Focus aim point',focusSelection)]:[]),
-  ...(!creatingRig&&!resetRig?[button('+ Light',()=>newRig('light')),...(rigs.some(q=>q.type==='camera'&&q.shot===shot())?[]:[button('+ Camera',()=>newRig('camera'))])]:[]),
+  ...(!creatingRig&&!resetRig?[button('Add light',addLight),...(rigs.some(q=>q.type==='camera'&&q.shot===shot())?[]:[button('+ Camera',()=>newRig('camera'))])]:[]),
   ...(resetRig||creatingRig?['Pen','Line','Ellipse','Rectangle'].map(shape=>button(shape,()=>startPath(shape))):[]),
   ...(creatingRig?[button('Use default path',()=>{const type=creatingRig;addRig(type,[[2,2,3],[1,2,2]]);})]:[])
 );
@@ -1108,8 +1173,16 @@ const rigPanel=r.type==='light'?'Lighting':'Camera Path';
 const group=section(rigPanel,rigPanel);group.className='group';inspector.append(group);
 if(r.type==='light')group.append(skyInspector());
 if(resetRig)group.append(number('Nodes for new paths',preferredNodes,n=>preferredNodes=countNodes(n),1,{min:2,max:48}));
-const entity=entitySection(r,rigPanel);entity.className='group rig-panel';
-entity.style.setProperty('--rig-color',rigColor(r));group.append(entity);
+const siblings=r.type==='light'?rigs.filter(q=>q.type==='light'&&q.shot===shot()):[r];
+for(const item of siblings){
+const entity=entitySection(item,rigPanel,item===r);entity.className='group rig-panel';
+entity.style.setProperty('--rig-color',rigColor(item));group.append(entity);
+if(item!==r){
+  entity.open=false;
+  entity.addEventListener('toggle',()=>{if(entity.open&&entity.isConnected)select(item);});
+  continue;
+}
+entity.open=true;
 const actions=document.createElement('div');actions.className='inspector-actions';entity.append(actions);
 const motion=section('Path',rigPanel+'/Path',false);
 motion.append(number('Start time (s)',r.start,n=>{r.start=n;syncTracks();},.01,{min:0,max:shotLength(r)-travelTime(r)}),
@@ -1140,10 +1213,12 @@ else {
   if(r.endFov!==null)options.append(number('End field of view (°)',r.endFov,n=>r.endFov=n,.1,{min:10,max:110}));
 }
 entity.append(options);
-if(r.type==='light')actions.append(button('Duplicate',()=>{const copy=rig(r.name+' (duplicated)',r.color,r.points.map(p=>p.toArray()),r.type);Object.assign(copy,{shot:r.shot,shape:r.shape,travel:r.travel,power:r.power,hue:r.hue,soft:r.soft,focus:[...r.focus],target:r.target,rotation:[...r.rotation],start:r.start,ease:r.ease,peak:r.peak,speedProfile:r.speedProfile?structuredClone(r.speedProfile):undefined,angle:r.angle,decay:r.decay});rigs.push(copy);dirty=true;select(copy);}));
-actions.append(button('Delete',()=>{selected=r;deleteSelection();}));
-
+actions.append(button('Duplicate',()=>duplicateRig(r)),
+  button('Delete',()=>{selected=r;deleteSelection();}));
 }
+if(r.type==='light')group.append(button('Add light',addLight));
+}
+
 handleSelection();
 }else renderAlt();
 renderTracks();showSave();}
@@ -1191,7 +1266,7 @@ function skyInspector(){
   panel.append(presets);return panel;
 }
 const openTracks=new WeakSet();
-let cameraTrackOpen=true;
+let cameraTrackOpen=false;
 const shotLength=r=>r.shot?2:6;
 const shotOrigin=r=>r.shot?6:0;
 const travelTime=r=>Math.min(r.travel??shotLength(r),shotLength(r)-r.start);
@@ -1439,7 +1514,7 @@ function renderTracks(){
     const disclosure=button(expanded?'⌄':'›',()=>{toggle();renderTracks();});
     disclosure.setAttribute('aria-expanded',expanded);
     disclosure.setAttribute('aria-label',label+' controls');
-    controls.append(disclosure,button(label,selectRow));
+    controls.append(disclosure,button(label,()=>{if(!expanded)toggle();selectRow();}));
     return makeRow(controls,key,label);
   };
   const makeSubrow=(title,key,description,extra='')=>{
@@ -1494,7 +1569,7 @@ function updateStoryboardSelection(){
 function renderAlt(){
   const el=$('alt');
   if(tab==='Assets'){renderAssets(el);return;}
-  if(tab==='Screenshot'){renderScreenshotGallery(el);return;}
+  if(tab==='Screenshots'){renderScreenshotGallery(el);return;}
   el.replaceChildren(heading('Storyboard'));
   const layout=document.createElement('div');layout.className='storyboard-layout';el.append(layout);
   const list=document.createElement('div');list.className='shot-list';layout.append(list);
@@ -1547,9 +1622,17 @@ function renderScreenshotGallery(el){
     });
     const download=document.createElement('a');download.textContent='Download';
     download.download=screenshot.name+'.png';download.hidden=true;
-    caption.append(name,download);card.append(image,caption);grid.append(card);
+    const actions=document.createElement('div');actions.className='screenshot-actions';
+    const remove=button('Delete',()=>{
+      if(!window.confirm('Delete “'+screenshot.name+'”?'))return;
+      if(!storeScreenshotList(project.id,shots=>shots.filter(shot=>shot.id!==screenshot.id)))return;
+      renderScreenshotGallery(el);
+      imageReference('screenshot:'+screenshot.id,null).catch(()=>$('status').textContent='Could not remove the screenshot file from browser storage');
+    });
+    remove.setAttribute('aria-label','Delete '+screenshot.name);
+    actions.append(download,remove);caption.append(name,actions);card.append(image,caption);grid.append(card);
     imageReference('screenshot:'+screenshot.id).then(blob=>{
-      if(!card.isConnected||tab!=='Screenshot'||currentProject().id!==project.id)return;
+      if(!card.isConnected||tab!=='Screenshots'||currentProject().id!==project.id)return;
       if(!blob)throw new Error('Screenshot unavailable');
       const url=URL.createObjectURL(blob);galleryUrls.add(url);
       image.src=url;download.href=url;download.hidden=false;
@@ -1583,7 +1666,7 @@ $('capture-screenshot').onclick=async()=>{
     });
     if(!saved)return;
     if(tab==='Workspace'&&currentProject().id===projectId)showScreenshotPreview(blob);
-    if(tab==='Screenshot'&&currentProject().id===projectId)renderScreenshotGallery($('alt'));
+    if(tab==='Screenshots'&&currentProject().id===projectId)renderScreenshotGallery($('alt'));
   }catch{$('status').textContent='Could not save screenshot in this browser';}
   finally{control.disabled=false;}
 };
@@ -1603,9 +1686,9 @@ function assetReference(asset,file){return imageReference(asset.userData.assetId
 async function imageReference(key,file){
   const database=await openReferences();
   return new Promise((resolve,reject)=>{
-    const tx=database.transaction('images',file?'readwrite':'readonly');
+    const tx=database.transaction('images',file===undefined?'readonly':'readwrite');
     const store=tx.objectStore('images');
-    const request=file?store.put(file,key):store.get(key);
+    const request=file===null?store.delete(key):file?store.put(file,key):store.get(key);
     tx.oncomplete=()=>resolve(file??request.result);
     tx.onerror=()=>reject(tx.error);
     tx.onabort=()=>reject(tx.error);
@@ -1656,15 +1739,16 @@ function objectState(object){
     deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
 }
 const baseObjectStates=baseSceneAssets.map(objectState);
-function serializeProject(){
-  return {
-    sky:{...sky},
-    rigs:rigs.map(r=>({
+function rigState(r){return {
       id:r.id,name:r.name,type:r.type,shot:r.shot,shape:r.shape,points:r.points.map(p=>p.toArray()),
       fov:r.fov,endFov:r.endFov,power:r.power,hue:r.hue,soft:r.soft,travel:r.travel,target:r.target,
       focus:[...r.focus],rotation:[...r.rotation],start:r.start,ease:r.ease,peak:r.peak,
       speedProfile:r.speedProfile?structuredClone(r.speedProfile):undefined,angle:r.angle,decay:r.decay
-    })),
+    };}
+function serializeProject(){
+  return {
+    sky:{...sky},
+    rigs:rigs.map(rigState),
     objects:sceneAssets.map(objectState),rowHeights:{...rowHeights}
   };
 }
@@ -1728,11 +1812,11 @@ function consolidateLegacyRooms(savedObjects){
 }
 function loadProject(project){
   clearScreenshotPreview();releaseGalleryUrls();
-  transformOpen=false;stopPlacement();cancelDraft();gizmo.detach();orbit.reset();resetRig=null;creatingRig=false;pickingFocus=false;
+  transformOpen=false;stopPlacement();cancelDraft();gizmo.detach();resetWorkspaceView();resetRig=null;creatingRig=false;pickingFocus=false;
   editingFocus=false;rigMoverVisible=false;isolated=false;assetSelection=null;currentSkyPreset='';
   setPlaying(false);time=0;$('scrub').value=0;
   const data=project.data;buildCategory='Structure';fitRoof=false;buildSearch='';
-  rowHeights={...data.rowHeights};cameraTrackOpen=true;
+  rowHeights={...data.rowHeights};cameraTrackOpen=false;
   Object.assign(sky,defaultSky,data.sky);
   sampleSet.forEach(o=>{o.visible=project.sample;});
   floor.material.map=project.sample?pavingMap:null;
@@ -1757,9 +1841,7 @@ function loadProject(project){
     const {points,...attrs}=d;
     rigs.push(Object.assign(rig(d.name,d.type==='light'?0xffba55:0x61dcf5,points,d.type),attrs));
   }
-  serial=rigs.length+1;
   selected=null;
-  const firstLight=rigs.find(r=>r.type==='light'&&r.shot===0);if(firstLight)openTracks.add(firstLight);
   tab='Workspace';panelStates.set('Scene Objects',true);
   dirty=false;
   $('project-title').textContent=project.name;
@@ -1936,6 +2018,7 @@ function commitWallErase(e){
   markDirty();renderUI();
 }
 $('delete-object').onclick=()=>{objectMenu.hidden=true;deleteSelection();renderer.domElement.focus({preventScroll:true});};
+$('duplicate-object').onclick=()=>{objectMenu.hidden=true;duplicateRig(rigSelection());renderer.domElement.focus({preventScroll:true});};
 function hideRigMover(){
   rigMoverVisible=false;
   if(rigSelection()&&!gizmo.dragging){
@@ -1973,9 +2056,14 @@ renderer.domElement.addEventListener('contextmenu',e=>{
   e.preventDefault();
   if(rightDown&&Math.hypot(e.clientX-rightDown[0],e.clientY-rightDown[1])>6)return;
   cast(e);
-  const object=pickSceneObject();
-  if(!object)return;
-  select({kind:'object',object});
+  const eligible=rigs.filter(r=>r.shot===shot());
+  const hit=ray.intersectObjects(eligible.flatMap(r=>[r.icon,r.lens]),false)[0];
+  const object=pickSceneObject(sceneAssets,hit?.distance??Infinity);
+  const rig=object||!hit?null:eligible.find(r=>r.icon===hit.object||r.lens===hit.object);
+  if(!object&&!rig)return;
+  select(rig??{kind:'object',object});
+  $('duplicate-object').hidden=!rig;
+  $('duplicate-object').textContent=rig?.type==='camera'?'Duplicate to Shot '+(rig.shot===0?2:1):'Duplicate';
   const rect=stage.getBoundingClientRect();
   objectMenu.hidden=false;
   objectMenu.style.left=T.MathUtils.clamp(e.clientX-rect.left,0,Math.max(0,stage.clientWidth-objectMenu.offsetWidth))+'px';
@@ -2333,7 +2421,7 @@ if(owner){
     aimGuide.geometry.computeBoundingSphere();
   }
 }
-orbit.update();updateSizeHandles();
+orbit.update();keepViewAboveGround();updateSizeHandles();
 if(selected?.kind==='rig'&&gizmo.object===anchor&&!gizmo.dragging)positionRigMover(selected);
 if(preview.domElement.clientWidth&&preview.domElement.clientHeight)cleanPreview();
 updateTimelinePlayhead();if(stage.clientWidth){updateBuildEdges();drawStage();positionStageTags();}
