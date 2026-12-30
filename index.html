@@ -192,6 +192,10 @@ header{flex:none}
 .build-catalog label{margin:0;justify-content:flex-start;font-size:11px}
 .stage.is-building .hint{bottom:calc(var(--catalog-height, 108px) + 14px);pointer-events:none}
 .stage.is-placing canvas{cursor:crosshair}
+.stage.is-drawing-structure canvas{cursor:none}
+.build-staff-badge{position:absolute;z-index:2;width:38px;height:38px;padding:3px;transform:translate(-50%,-100%);display:grid;place-items:center;pointer-events:none;border:2px solid #83f4d8;border-radius:50%;background:#183043;box-shadow:0 2px 8px #0b1429b3}
+.build-staff-badge[hidden]{display:none}
+.build-staff-badge img{width:28px;height:24px;object-fit:contain;border-radius:50%}
 #size-controls{position:absolute;inset:0;pointer-events:none;z-index:1}
 .size-handle{position:absolute;translate:-50% -50%;pointer-events:auto;border:2px solid #073438;border-radius:3px;background:#72f3dd;color:#082b2b;width:16px;height:16px;padding:0;cursor:move}
 .size-handle{touch-action:none}
@@ -924,23 +928,35 @@ function syncFixture(object){
 }
 for(const style of roofStyles)buildItems[style]=g=>makeRoof(g,style);
 const layoutTools=['Wall','Room','Floor','Ground',...roofStyles];
+const staffTools=['Wall','Room','Floor'];
 const buildCategories={Structure:['Wall','Room','Floor','Ground','Door','Window','Street'],Holes:holeTypes,Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
 let buildCategory='Structure', fitRoof=false, buildSearch='';
 const wallStake=new T.Group(), startStake=new T.Group();
-const stakeMaterial=new T.MeshBasicMaterial({color:0x83f4d8,depthTest:false});
+const stakeMaterial=new T.MeshBasicMaterial({color:0x83f4d8,depthTest:false,depthWrite:false});
 for(const stake of [wallStake,startStake]){
   const foot=new T.Mesh(new T.ConeGeometry(.08,.24,12),stakeMaterial);foot.rotation.z=Math.PI;foot.position.y=.12;
   const shaft=new T.Mesh(new T.CylinderGeometry(.02,.036,1.28,10),stakeMaterial);shaft.position.y=.82;
   const grip=new T.Mesh(new T.CylinderGeometry(.065,.065,.23,12),stakeMaterial);grip.position.y=1.44;
-  const mark=new T.Mesh(new T.RingGeometry(.13,.17,20),new T.MeshBasicMaterial({color:0x83f4d8,side:T.DoubleSide,depthTest:false}));
+  const mark=new T.Mesh(new T.RingGeometry(.13,.17,20),new T.MeshBasicMaterial({color:0x83f4d8,side:T.DoubleSide,depthTest:false,depthWrite:false}));
   mark.rotation.x=-Math.PI/2;mark.position.y=.014;
   stake.add(foot,shaft,grip,mark);stake.traverse(o=>{o.layers.set(1);o.renderOrder=12;});stake.visible=false;scene.add(stake);
+}
+startStake.scale.setScalar(.38);
+const staffBadge=document.createElement('div'),staffIcon=document.createElement('img');
+staffBadge.className='build-staff-badge';staffBadge.hidden=true;staffBadge.setAttribute('aria-hidden','true');
+staffIcon.alt='';staffBadge.append(staffIcon);stage.append(staffBadge);
+function positionStaffBadge(){
+  const pixel=wallStake.visible?stageProjection(wallStake.position.clone().add(v(0,1.56,0))):null;
+  staffBadge.hidden=!pixel||pixel.z< -1||pixel.z>1;
+  if(!staffBadge.hidden){
+    staffBadge.style.left=pixel.x+'px';staffBadge.style.top=pixel.y+'px';
+  }
 }
 const buildGrid=new T.GridHelper(34,68,0x8c8a81,0x96948b);
 buildGrid.material.transparent=true;buildGrid.material.opacity=.25;buildGrid.position.y=.032;buildGrid.layers.set(1);
 buildGrid.visible=false;scene.add(buildGrid);
 const buildIcons=new Map();
-let placing=null, placementGhost=null, placementHover=null, buildStart=null, snapToGrid=true, wallCutsDirty=true;
+let placing=null, placementGhost=null, placementHover=null, buildStart=null, buildDragType=null, snapToGrid=true, wallCutsDirty=true;
 function disposeBuildItem(object){
   clearSurfaceMaps(object);texturedObjects.delete(object);
   object.removeFromParent();
@@ -950,11 +966,15 @@ function disposeBuildItem(object){
 }
 function stopPlacement(){
   if(placementGhost)disposeBuildItem(placementGhost);
-  if(buildStart)orbit.enabled=true;
+  clearBuildDrag();
   cancelWallErase();
-  wallStake.visible=false;startStake.visible=false;
-  placing=null;placementGhost=null;placementHover=null;buildStart=null;
-  stage.classList.remove('is-placing');
+  wallStake.visible=false;staffBadge.hidden=true;
+  placing=null;placementGhost=null;placementHover=null;
+  stage.classList.remove('is-placing','is-drawing-structure');
+}
+function clearBuildDrag(){
+  if(buildStart)orbit.enabled=true;
+  buildStart=null;buildDragType=null;startStake.visible=false;
 }
 function addBuildPiece(type,position,scale=v(1,1,1),angle=0){
   const item=makeBuildItem(type);
@@ -972,8 +992,20 @@ function layoutPlacement(type,start,end){
   }
   return [center,v(Math.abs(end.x-start.x)/2,1,Math.abs(end.z-start.z)/2),0];
 }
+function usableBuildDrag(type,start,end){
+  if(!start)return false;
+  if(type==='Wall')return start.distanceTo(end)>=.1;
+  return Math.abs(start.x-end.x)>=.1&&Math.abs(start.z-end.z)>=.1;
+}
 function beginPlacement(type){
   stopPlacement();selected=null;placing=type;
+  if(!staffTools.includes(type))showPlacementModel(type);
+  stage.classList.add('is-placing');
+  renderUI();
+}
+function showPlacementModel(type){
+  if(placementGhost?.userData.buildType===type)return;
+  if(placementGhost)disposeBuildItem(placementGhost);
   const model=makeBuildItem(type);
   placementGhost=model;
   if(model.userData.ground)updateSurface(model);
@@ -983,18 +1015,27 @@ function beginPlacement(type){
     mesh.material.depthWrite=false;mesh.castShadow=false;mesh.receiveShadow=false;
   });
   model.visible=false;scene.add(model);
-  stage.classList.add('is-placing');renderUI();
 }
-function previewPlacement(target){
-  const ghost=placementGhost;
-  placementHover=target;ghost.visible=!!target;
-  if(!target){wallStake.visible=false;startStake.visible=false;return;}
-  wallStake.visible=placing==='Wall'&&!!target;
+function previewPlacement(target,shift=false){
+  placementHover=target;
+  const type=buildDragType??(placing==='Wall'&&shift?'Room':placing);
+  const staff=staffTools.includes(placing);
+  const usable=target&&usableBuildDrag(type,buildStart,target.position);
+  wallStake.visible=staff&&!!target;
+  stage.classList.toggle('is-drawing-structure',wallStake.visible);
   startStake.visible=wallStake.visible&&!!buildStart;
-  if(wallStake.visible)wallStake.position.copy(target.position);
+  if(wallStake.visible){
+    wallStake.position.copy(target.position);
+    if(staffIcon.dataset.tool!==type){staffIcon.src=buildIcon(type);staffIcon.dataset.tool=type;}
+  }else staffBadge.hidden=true;
   if(startStake.visible)startStake.position.copy(buildStart);
+  if(staff&&usable)showPlacementModel(type);
+  const ghost=placementGhost;
+  if(!ghost)return;
+  ghost.visible=!!target&&(!staff||usable);
+  if(!ghost.visible)return;
   const [position,scale,angle]=buildStart
-    ?layoutPlacement(placing,buildStart,target.position):[target.position,target.scale??v(1,1,1),target.angle];
+    ?layoutPlacement(type,buildStart,target.position):[target.position,target.scale??v(1,1,1),target.angle];
   ghost.position.copy(position);ghost.scale.copy(scale);
   if(target.wall&&isHole(placing)){
     const wallPoint=target.wall.worldToLocal(position.clone());
@@ -1010,18 +1051,24 @@ function previewPlacement(target){
   });
 }
 function finishPlacement(target){
+  const staff=staffTools.includes(placing);
+  const type=buildDragType??placing;
+  if(staff&&(!target||!usableBuildDrag(type,buildStart,target.position))){
+    clearBuildDrag();previewPlacement(target);return;
+  }
   if(!target)return;
   const end=target.position;
-  let start=buildStart;
-  if(start&&(start.distanceTo(end)<.1||placing!=='Wall'&&(Math.abs(start.x-end.x)<.1||Math.abs(start.z-end.z)<.1)))start=null;
-  const [position,scale,angle]=start?layoutPlacement(placing,start,end):[end,target.scale??v(1,1,1),target.angle??0];
-  const object=addBuildPiece(placing,position,scale,angle);
+  const start=usableBuildDrag(type,buildStart,end)?buildStart:null;
+  const [position,scale,angle]=start?layoutPlacement(type,start,end):[end,target.scale??v(1,1,1),target.angle??0];
+  const object=addBuildPiece(type,position,scale,angle);
   if(target.wall)object.userData.cutSide=target.cutSide;
   if(target.wall){
     object.quaternion.copy(target.wall.getWorldQuaternion(new T.Quaternion()));
     mountOpening(object,target.wall);
   }
-  dirty=true;select(null);
+  dirty=true;
+  if(staff){clearBuildDrag();previewPlacement(target);renderUI();}
+  else select(null);
 }
 function buildIcon(type){
   if(buildIcons.has(type))return buildIcons.get(type);
@@ -1069,7 +1116,7 @@ function renderBuildTools(){
     list.replaceChildren(...types.map(type=>{
       const control=button(type,()=>beginPlacement(type));
       const icon=document.createElement('img');icon.alt='';icon.src=buildIcon(type);
-      control.prepend(icon);control.title=isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+(type==='Ground'?'ground patch':type.toLowerCase()):'Click the grid to place a '+type.toLowerCase();
+      control.prepend(icon);control.title=type==='Wall'?'Drag to draw a wall · Hold Shift when starting to draw a room':isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+(type==='Ground'?'ground patch':type.toLowerCase()):'Click the grid to place a '+type.toLowerCase();
       control.setAttribute('aria-pressed',placing===type);return control;
     }));
     if(!types.length)list.append(heading('No matching build items','span'));
@@ -1733,7 +1780,7 @@ tools.replaceChildren(
   }):[]),
   ...(creatingRig?[button('Use default path',()=>{const type=creatingRig;addRig(type,[[2,2,3],[1,2,2]]);})]:[])
 );
-$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw · Shift snaps to 45° steps · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+(placing==='Ground'?'a ground patch':placing.toLowerCase()):'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag selection to move · Click off to deselect · Drag an arrow to stretch':r?'Drag the rig to move its path · Drag a point to edit it':'Drag anywhere to orbit · Click an object to select';
+$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw a wall · Hold Shift at the start for a room · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+(placing==='Ground'?'a ground patch':placing.toLowerCase()):'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag selection to move · Click off to deselect · Drag an arrow to stretch':r?'Drag the rig to move its path · Drag a point to edit it':'Drag anywhere to orbit · Click an object to select';
 const inspector=$('inspector');inspector.replaceChildren();
 const objectList=section('Scene Objects','Scene Objects');
 inspector.append(objectList);
@@ -3154,15 +3201,6 @@ function placementTarget(e){
     location.x=Math.round(location.x*2)/2;
     location.z=Math.round(location.z*2)/2;
   }
-  if(placing==='Wall'&&buildStart&&e.shiftKey){
-    const delta=location.clone().sub(buildStart);
-    const angle=Math.round(Math.atan2(delta.z,delta.x)/(Math.PI/4))*Math.PI/4;
-    const direction=v(Math.cos(angle),0,Math.sin(angle));
-    const diagonal=Math.abs(direction.x)>.1&&Math.abs(direction.z)>.1;
-    const step=snapToGrid?(diagonal?Math.SQRT2/2:.5):0;
-    const length=delta.dot(direction);
-    location.copy(buildStart).addScaledVector(direction,step?Math.round(length/step)*step:length);
-  }
   if(isWindow)location.y-=.525;
   return {position:location,angle:0};
 }
@@ -3383,15 +3421,17 @@ renderer.domElement.addEventListener('pointerdown',e=>{
   if(tab==='Workspace'&&e.ctrlKey){
     wallErase={x:e.clientX,y:e.clientY,hits:new Set()};
     orbit.enabled=false;stage.classList.add('is-erasing');
-    wallStake.visible=false;startStake.visible=false;
-    if(placementGhost)placementGhost.visible=false;
+    if(placing)previewPlacement(null);
     renderer.domElement.setPointerCapture(e.pointerId);sampleWallErase(e);return;
   }
   if(!placing){beginSceneDrag(e);return;}
-  previewPlacement(placementTarget(e));
-  if(!layoutTools.includes(placing)||(fitRoof&&roofStyles.includes(placing)))return;
-  buildStart=placementTarget(e)?.position??null;
-  if(buildStart){orbit.enabled=false;renderer.domElement.setPointerCapture(e.pointerId);}
+  const target=placementTarget(e);
+  if(target&&layoutTools.includes(placing)&&!(fitRoof&&roofStyles.includes(placing))){
+    buildStart=target.position;
+    buildDragType=placing==='Wall'&&e.shiftKey?'Room':placing;
+    orbit.enabled=false;renderer.domElement.setPointerCapture(e.pointerId);
+  }
+  previewPlacement(target,e.shiftKey);
 },true);
 renderer.domElement.addEventListener('contextmenu',e=>{
   e.preventDefault();
@@ -3432,9 +3472,9 @@ renderer.domElement.addEventListener('pointermove',e=>{
   if(sceneDrag){moveSceneDrag(e);return;}
   if(wallErase){sampleWallErase(e);return;}
   if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)orbitMoved=true;
-  if(placementGhost)previewPlacement(placementTarget(e));
+  if(placing)previewPlacement(placementTarget(e),e.shiftKey);
   if(draw&&down){const p=point(e);if(p&&(!draw.points.length||p.distanceTo(draw.points.at(-1))>.025)){draw.points.push(p);draftPreview(shapePoints(draw.shape,draw.points));}}});
-renderer.domElement.addEventListener('pointerleave',()=>{if(placementGhost)previewPlacement(null);wallStake.visible=false;startStake.visible=false;});
+renderer.domElement.addEventListener('pointerleave',()=>{if(placing)previewPlacement(null);});
 renderer.domElement.addEventListener('pointercancel',()=>{down=null;finishSceneDrag(true);endImageDrag();stopPlacement();cancelDraft();renderUI();});
 renderer.domElement.addEventListener('pointerup',e=>{
 if(e.button!==0)return;
@@ -3444,7 +3484,7 @@ if(imageDrag){endImageDrag();return;}
 if(wallErase){commitWallErase(e);return;}
 if(buildStart){
   const target=placementTarget(e);
-  if(target)finishPlacement(target);
+  if(target||staffTools.includes(placing))finishPlacement(target);
   else{stopPlacement();renderUI();}
   return;
 }
@@ -3461,8 +3501,13 @@ if(tab==='Workspace'){
   if(item!==selected)select(item);
 }
 });
-renderer.domElement.addEventListener('dblclick',()=>{isolated=!isolated;renderUI();});window.addEventListener('keydown',e=>{
-if(exportDialog.open||screenshotViewer.open)return;
+renderer.domElement.addEventListener('dblclick',()=>{if(!placing){isolated=!isolated;renderUI();}});
+window.addEventListener('keyup',e=>{
+  if(e.key==='Shift'&&placing==='Wall'&&!buildStart&&placementHover)previewPlacement(placementHover);
+});
+window.addEventListener('keydown',e=>{
+if(exportDialog.open||screenshotViewer.open||document.querySelector('.asset-folder-confirm[open]'))return;
+if(e.key==='Shift'&&placing==='Wall'&&!buildStart&&placementHover){previewPlacement(placementHover,true);return;}
 if(e.key==='Escape'&&cancelCardDrag){e.preventDefault();cancelCardDrag();return;}
 if(e.key==='Escape'&&!$('projects-dialog').open){
 const activeTool=sceneDrag||sizeDrag||objectTool==='image'||placing||draw||creatingRig||pickingFocus||editingFocus||isolated||!objectMenu.hidden;
@@ -3952,7 +3997,7 @@ if(owner){
 }
 if(!sceneDrag&&!sizeDrag&&!imageDrag)orbit.update();keepViewAboveGround();updateSizeHandles();
 if(preview.domElement.clientWidth&&preview.domElement.clientHeight)cleanPreview();
-updateTimelinePlayhead();if(stage.clientWidth){updateBuildEdges();drawStage();positionStageTags();}
+updateTimelinePlayhead();if(stage.clientWidth){updateBuildEdges();drawStage();positionStageTags();positionStaffBadge();}
 }
 loadProject(currentProject());requestAnimationFrame(frame);
 </script></body></html>
