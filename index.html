@@ -193,6 +193,8 @@ header{flex:none}
 .stage.is-building .hint{bottom:calc(var(--catalog-height, 108px) + 14px);pointer-events:none}
 .stage.is-placing canvas{cursor:crosshair}
 .stage.is-drawing-structure canvas{cursor:none}
+.appearance-color{justify-content:space-between}
+.appearance-color>label:first-child{flex:1}
 .build-staff-badge{position:absolute;z-index:2;width:38px;height:38px;padding:3px;transform:translate(-50%,-100%);display:grid;place-items:center;pointer-events:none;border:2px solid #83f4d8;border-radius:50%;background:#183043;box-shadow:0 2px 8px #0b1429b3}
 .build-staff-badge[hidden]{display:none}
 .build-staff-badge img{width:28px;height:24px;object-fit:contain;border-radius:50%}
@@ -927,10 +929,10 @@ function syncFixture(object){
   pane.scale.set((1.2-1.9*trim.x)/1.03,(1.05-1.8*trim.y)/.91,1);
 }
 for(const style of roofStyles)buildItems[style]=g=>makeRoof(g,style);
-const layoutTools=['Wall','Room','Floor','Ground',...roofStyles];
-const staffTools=['Wall','Room','Floor'];
+const staffTools=['Wall','Room','Floor','Ground','Street'];
+const layoutTools=[...staffTools,...roofStyles];
 const buildCategories={Structure:['Wall','Room','Floor','Ground','Door','Window','Street'],Holes:holeTypes,Roofs:roofStyles,Props:['Table','Chair','Box','Sphere']};
-let buildCategory='Structure', fitRoof=false, buildSearch='';
+let buildCategory='Structure', fitRoof=true, buildSearch='';
 const wallStake=new T.Group(), startStake=new T.Group();
 const stakeMaterial=new T.MeshBasicMaterial({color:0x83f4d8,depthTest:false,depthWrite:false});
 for(const stake of [wallStake,startStake]){
@@ -982,19 +984,20 @@ function addBuildPiece(type,position,scale=v(1,1,1),angle=0){
   while(sceneAssets.some(o=>o.parent&&o.name===item.name))item.name=type+' '+suffix++;
   item.position.copy(position);item.scale.copy(scale);item.rotation.y=angle;
   objects.add(item);sceneAssets.push(item);wallCutsDirty=true;
+  applyFinish(item,{grayscale:true});
   if(item.userData.ground){raiseGround(item);texturedObjects.add(item);updateSurface(item);}
   return item;
 }
 function layoutPlacement(type,start,end){
   const center=start.clone().lerp(end,.5);
-  if(type==='Wall'){
-    return [center,v(start.distanceTo(end)/2,1,1),Math.atan2(start.z-end.z,end.x-start.x)];
+  if(type==='Wall'||type==='Street'){
+    return [center,v(start.distanceTo(end)/(type==='Street'?35:2),1,1),Math.atan2(start.z-end.z,end.x-start.x)];
   }
   return [center,v(Math.abs(end.x-start.x)/2,1,Math.abs(end.z-start.z)/2),0];
 }
 function usableBuildDrag(type,start,end){
   if(!start)return false;
-  if(type==='Wall')return start.distanceTo(end)>=.1;
+  if(type==='Wall'||type==='Street')return start.distanceTo(end)>=.1;
   return Math.abs(start.x-end.x)>=.1&&Math.abs(start.z-end.z)>=.1;
 }
 function beginPlacement(type){
@@ -1034,6 +1037,7 @@ function previewPlacement(target,shift=false){
   if(!ghost)return;
   ghost.visible=!!target&&(!staff||usable);
   if(!ghost.visible)return;
+  if(target.footprint)fitRoofGeometry(ghost,target.footprint);
   const [position,scale,angle]=buildStart
     ?layoutPlacement(type,buildStart,target.position):[target.position,target.scale??v(1,1,1),target.angle];
   ghost.position.copy(position);ghost.scale.copy(scale);
@@ -1053,7 +1057,7 @@ function previewPlacement(target,shift=false){
 function finishPlacement(target){
   const staff=staffTools.includes(placing);
   const type=buildDragType??placing;
-  if(staff&&(!target||!usableBuildDrag(type,buildStart,target.position))){
+  if(staff&&(!target||type!=='Street'&&!usableBuildDrag(type,buildStart,target.position))){
     clearBuildDrag();previewPlacement(target);return;
   }
   if(!target)return;
@@ -1061,6 +1065,7 @@ function finishPlacement(target){
   const start=usableBuildDrag(type,buildStart,end)?buildStart:null;
   const [position,scale,angle]=start?layoutPlacement(type,start,end):[end,target.scale??v(1,1,1),target.angle??0];
   const object=addBuildPiece(type,position,scale,angle);
+  if(target.footprint)fitRoofGeometry(object,target.footprint);
   if(target.wall)object.userData.cutSide=target.cutSide;
   if(target.wall){
     object.quaternion.copy(target.wall.getWorldQuaternion(new T.Quaternion()));
@@ -1116,7 +1121,7 @@ function renderBuildTools(){
     list.replaceChildren(...types.map(type=>{
       const control=button(type,()=>beginPlacement(type));
       const icon=document.createElement('img');icon.alt='';icon.src=buildIcon(type);
-      control.prepend(icon);control.title=type==='Wall'?'Drag to draw a wall · Hold Shift when starting to draw a room':isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+(type==='Ground'?'ground patch':type.toLowerCase()):'Click the grid to place a '+type.toLowerCase();
+      control.prepend(icon);control.title=type==='Street'?'Drag to draw a street · Click to place a full street':type==='Wall'?'Drag to draw a wall · Hold Shift when starting to draw a room':isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+(type==='Ground'?'ground patch':type.toLowerCase()):'Click the grid to place a '+type.toLowerCase();
       control.setAttribute('aria-pressed',placing===type);return control;
     }));
     if(!types.length)list.append(heading('No matching build items','span'));
@@ -1129,8 +1134,11 @@ function renderBuildTools(){
   input.onchange=()=>{snapToGrid=input.checked;};
   snap.prepend(input);
   const options=document.createElement('div');options.className='build-options';options.append(snap);
-  const fit=heading('Fit roof to room','label'), toggle=document.createElement('input');
-  toggle.type='checkbox';toggle.checked=fitRoof;toggle.onchange=()=>{fitRoof=toggle.checked;};
+  const fit=heading('Fit roof to enclosed walls','label'), toggle=document.createElement('input');
+  toggle.type='checkbox';toggle.checked=fitRoof;toggle.onchange=()=>{
+    fitRoof=toggle.checked;
+    if(roofStyles.includes(placing))beginPlacement(placing);
+  };
   fit.prepend(toggle);options.append(fit);
   updateResults();
   bar.append(options);panel.append(bar,list);
@@ -1346,9 +1354,9 @@ function applyFinish(object,finish){
     const base=originalFinish.get(mesh), material=mesh.material;
     if(object.userData.ground)material.color.copy(base.color);
     else{
-      if(finish?.color)material.color.set(finish.color);else material.color.copy(base.color);
+      if(finish?.color&&!finish.grayscale)material.color.set(finish.color);else material.color.copy(base.color);
       const hsl=material.color.getHSL({},T.SRGBColorSpace);
-      material.color.setHSL(hsl.h,Math.min(1,hsl.s*(finish?.saturation??100)/100),hsl.l,T.SRGBColorSpace);
+      material.color.setHSL(hsl.h,finish?.grayscale?0:Math.min(1,hsl.s*(finish?.saturation??100)/100),hsl.l,T.SRGBColorSpace);
     }
     material.opacity=base.opacity*(finish?.opacity??100)/100;
     const transparent=base.transparent||material.opacity<1;
@@ -1483,8 +1491,8 @@ function setGroundMaterial(object,material){
 }
 function groundLuma(red,green,blue){return .2126*red+.7152*green+.0722*blue;}
 function recolorGround(ctx,width,height,finish){
-  const saturation=(finish?.saturation??100)/100;
-  const override=finish?.color;
+  const saturation=finish?.grayscale?0:(finish?.saturation??100)/100;
+  const override=finish?.grayscale?null:finish?.color;
   if(!override&&saturation===1)return;
   const image=ctx.getImageData(0,0,width,height),data=image.data;
   let color=null,average=0;
@@ -1558,7 +1566,7 @@ function drawSurfaceLayers(record,layers,dimensions,ground,finish){
       ctx.fillStyle=pattern;ctx.fillRect(0,0,width,height);
     }else ctx.drawImage(image,x,y,w,h);
   }
-  if(ground)recolorGround(ctx,width,height,finish);
+  if(ground||finish?.grayscale)recolorGround(ctx,width,height,finish);
   texture.needsUpdate=true;
 }
 function updateSurface(object){
@@ -1725,9 +1733,16 @@ function finishInspector(object){
     scaleRow.append(scale,value);panel.append(scaleRow);
   }
   const readable=object.userData.finish??{};
-  const setFinish=(key,value)=>{applyFinish(object,{...object.userData.finish,[key]:value});markDirty();};
-  const colorRow=heading('Color','label');
+  const setFinish=(key,value)=>{
+    applyFinish(object,{...object.userData.finish,[key]:value});updateSurface(object);markDirty();
+  };
+  const colorRow=document.createElement('div');colorRow.className='row appearance-color';
+  const colorLabel=heading('Color','label');
   const color=document.createElement('input');color.type='color';
+  const grayscale=heading('Grayscale','label'),gray=document.createElement('input');
+  gray.type='checkbox';gray.checked=!!readable.grayscale;
+  gray.onchange=()=>setFinish('grayscale',gray.checked);
+  grayscale.prepend(gray);
   const sample=finishMeshes(object)[0];
   color.value=readable.color??(ground?'#808080':'#'+originalFinish.get(sample).color.getHexString());
   if(ground){
@@ -1742,11 +1757,12 @@ function finishInspector(object){
     const showOverride=active=>{none.hidden=active;reset.hidden=!active;};
     showOverride(!!readable.color);
     color.oninput=()=>{raiseGround(object);setFinish('color',color.value);showOverride(true);};
-    controls.append(color,none,reset);colorRow.append(controls);
+    controls.append(color,none,reset);colorLabel.append(controls);
   }else{
     color.oninput=()=>setFinish('color',color.value);
-    colorRow.append(color);
+    colorLabel.append(color);
   }
+  colorRow.append(colorLabel,grayscale);
   panel.append(colorRow);
   for(const [key,label,max] of [['saturation','Saturation',200],['opacity','Opacity',100]]){
     const row=heading(label,'label'), slider=document.createElement('input'), value=document.createElement('output');
@@ -1755,7 +1771,6 @@ function finishInspector(object){
     slider.oninput=()=>{value.value=slider.value+'%';setFinish(key,+slider.value);};
     row.append(slider,value);panel.append(row);
   }
-  panel.append(button('Reset appearance',()=>{applyFinish(object);markDirty();renderUI();}));
   panel.append(imageTools(object));
   return panel;
 }
@@ -1780,11 +1795,12 @@ tools.replaceChildren(
   }):[]),
   ...(creatingRig?[button('Use default path',()=>{const type=creatingRig;addRig(type,[[2,2,3],[1,2,2]]);})]:[])
 );
-$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw a wall · Hold Shift at the start for a room · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click a room to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+(placing==='Ground'?'a ground patch':placing.toLowerCase()):'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag selection to move · Click off to deselect · Drag an arrow to stretch':r?'Drag the rig to move its path · Drag a point to edit it':'Drag anywhere to orbit · Click an object to select';
+$('hint').textContent=draw?'Drag to draw '+(draw.replaceRig?.name??'the new path')+' · Esc cancels':objectTool==='image'&&selected?.object?'Drag on the image to move it · Shift-drag to scale · Esc exits':placing?(placing==='Wall'?'Drag to draw a wall · Hold Shift at the start for a room · Ctrl-drag erases':fitRoof&&roofStyles.includes(placing)?'Click inside enclosed walls to fit the roof':layoutTools.includes(placing)?'Drag on the grid to draw '+(placing==='Ground'?'a ground patch':placing.toLowerCase()):'Click to place '+placing.toLowerCase())+' · Esc cancels':creatingRig?'Choose a drawing tool for the new path · Esc cancels':selected?.object?'Drag selection to move · Click off to deselect · Drag an arrow to stretch':r?'Drag the rig to move its path · Drag a point to edit it':'Drag anywhere to orbit · Click an object to select';
 const inspector=$('inspector');inspector.replaceChildren();
 const objectList=section('Scene Objects','Scene Objects');
 inspector.append(objectList);
-objectList.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object).map(o=>entityButton(o,()=>select({kind:'object',object:o}))));
+const library=assetLibrary();
+objectList.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object&&savedSceneAsset(o,library)).map(o=>entityButton(o,()=>select({kind:'object',object:o}))));
 if(selected?.object){
   const object=selected.object;
   const properties=document.createElement('details');properties.className='group';
@@ -1805,6 +1821,7 @@ if(selected?.object){
     if(unit>0&&!(fixedDepth&&axis==='z'))properties.append(number((hole&&axis==='z'?'Thickness':label)+' (m)',object.scale[axis]*unit,n=>{object.scale[axis]=n/unit;syncFixture(object);},.01,{min:unit*.001}));
   }
   const actions=document.createElement('div');actions.className='row object-tools';
+  if(!savedSceneAsset(object,library))actions.append(button('Save to Assets',()=>{if(saveSceneAsset(object))renderUI();}));
   actions.append(button('Delete',deleteSelection));
   properties.append(actions);if(!hole)objectList.append(finishInspector(object));
 }
@@ -2575,6 +2592,17 @@ const assetOrderDrafts=new Map();
 function assetLibrary(){
   return currentProject().assetLibrary??{folders:[],members:{},favorites:[],orders:{}};
 }
+function savedSceneAsset(asset,library){
+  const key=assetKey(asset);
+  return baseSceneAssets.includes(asset)||library.saved?.includes(key)||Object.hasOwn(library.members,key)||library.favorites.includes(key);
+}
+function rememberAsset(library,key){
+  library.saved??=[];
+  if(!library.saved.includes(key))library.saved.push(key);
+}
+function saveSceneAsset(asset){
+  return editAssetLibrary(library=>rememberAsset(library,assetKey(asset)));
+}
 function editAssetLibrary(edit){
   const project=currentProject(),next=structuredClone(assetLibrary());
   edit(next);
@@ -2608,6 +2636,7 @@ function assetDropTarget(scope,x,y){
 }
 function moveAssetToFolder(key,folder){
   return editAssetLibrary(library=>{
+    if(folder||library.members[key])rememberAsset(library,key);
     if(folder==='favorites'){
       if(!library.favorites.includes(key))library.favorites.push(key);
     }else if(!folder||folder==='unfiled')delete library.members[key];
@@ -2772,7 +2801,11 @@ function renderAssets(el){
       if(!editAssetLibrary(next=>{
         next.folders=next.folders.filter(folder=>folder.id!==currentFolder.id);
         delete next.orders[currentFolder.id];
-        for(const [key,folder] of Object.entries(next.members))if(folder===currentFolder.id)delete next.members[key];
+        for(const [key,folder] of Object.entries(next.members)){
+          if(folder!==currentFolder.id)continue;
+          rememberAsset(next,key);
+          delete next.members[key];
+        }
       }))return;
       assetOrderDrafts.delete(currentFolder.id);selectFolder('all');
     };
@@ -2854,9 +2887,11 @@ function renderAssets(el){
   if(!assetSelection?.parent)return;
   const asset=assetSelection, panel=entitySection(asset,'Assets');panel.className='group';layout.append(panel);
   const key=assetKey(asset),starred=library.favorites.includes(key);
+  if(!savedSceneAsset(asset,library))panel.append(button('Save to Assets',()=>{if(saveSceneAsset(asset))renderAssets(el);}));
   const favorite=button(starred?'Remove from Favorites':'Add to Favorites',()=>{
     if(editAssetLibrary(next=>{
       next.favorites=starred?next.favorites.filter(id=>id!==key):[...next.favorites,key];
+      rememberAsset(next,key);
     }))renderAssets(el);
   });
   panel.append(favorite);
@@ -2896,7 +2931,7 @@ const projectStoreKey='storyboard-projects-v1';
 let rowHeights={};
 function objectState(object){
   return {name:object.name,type:object.userData.buildType,id:object.userData.assetId,
-    geometryVersion:object.userData.buildType?2:undefined,ground:object.userData.ground?{...object.userData.ground}:undefined,cutSide:object.userData.cutSide,
+    geometryVersion:object.userData.buildType?2:undefined,ground:object.userData.ground?{...object.userData.ground}:undefined,roofFootprint:object.userData.roofFootprint,cutSide:object.userData.cutSide,
     wallMount:object.userData.mount?wallAddress(object.userData.mount.wall):isOpening(object.userData.buildType)?null:undefined,surfaces:layersOf(object).length?layersOf(object).map(layer=>({...layer,box:{...layerBox(layer)}})):undefined,removedWalls:object.userData.roomWalls?.filter(w=>!w.visible).map(w=>w.userData.roomSide),finish:object.userData.finish?{...object.userData.finish}:undefined,
     deleted:!object.parent,position:object.position.toArray(),rotation:object.rotation.toArray(),scale:object.scale.toArray()};
 }
@@ -3004,6 +3039,7 @@ function applyObjectState(object,state){
   if(state.rotation)object.rotation.fromArray(state.rotation);
   if(state.scale)object.scale.fromArray(state.scale);
   syncFixture(object);
+  if(state.roofFootprint&&object.userData.roofMesh)fitRoofGeometry(object,state.roofFootprint);
   if(state.type==='Window'&&!state.geometryVersion){
     object.position.add(v(0,1.005*object.scale.y,0).applyQuaternion(object.quaternion));
   }
@@ -3056,7 +3092,7 @@ function loadProject(project,recoverEdit=false){
   const data=project.data;
   shots=(Array.isArray(data.shots)?data.shots:initialShots).map(item=>({...item}));
   time=Math.min(time,totalDuration());
-  if(!recoverEdit){buildCategory='Structure';fitRoof=false;buildSearch='';cameraTrackOpen=false;}
+  if(!recoverEdit){buildCategory='Structure';fitRoof=true;buildSearch='';cameraTrackOpen=false;}
   rowHeights={...data.rowHeights};
   Object.assign(sky,defaultSky,data.sky);
   floor.material.map=project.sample?pavingMap:null;
@@ -3162,18 +3198,162 @@ $('new-project').onsubmit=e=>{
 const ray=new T.Raycaster();ray.layers.enable(1);const pointer=new T.Vector2();
 function cast(e){const b=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2);ray.setFromCamera(pointer,view);}
 function point(e){cast(e);return ray.ray.intersectPlane(new T.Plane(v(0,1,0),-(draw?.plane??0)),v());}
+function enclosedWallFaces(walls){
+  const tolerance=.09;
+  const edges=walls.map(wall=>{
+    const start=wall.localToWorld(v(-1,0,0)),end=wall.localToWorld(v(1,0,0));
+    const height=Math.max(wall.localToWorld(v(-1,2.5,0)).y,wall.localToWorld(v(1,2.5,0)).y);
+    const a=new T.Vector2(start.x,start.z),b=new T.Vector2(end.x,end.z);
+    return {a,b,d:b.clone().sub(a),height,base:(start.y+end.y)*.5,cuts:[0,1]};
+  }).filter(edge=>edge.d.lengthSq()>.0001);
+  function addCut(point,edge){
+    const offset=point.clone().sub(edge.a),length=edge.d.length();
+    const t=offset.dot(edge.d)/(length*length);
+    if(t>0&&t<1&&Math.abs(offset.cross(edge.d))/length<=tolerance)edge.cuts.push(t);
+  }
+  for(let i=0;i<edges.length;i++)for(let j=0;j<i;j++){
+    const a=edges[i],b=edges[j];
+    if(Math.abs(a.base-b.base)>.2)continue;
+    addCut(a.a,b);addCut(a.b,b);addCut(b.a,a);addCut(b.b,a);
+    const cross=a.d.cross(b.d);
+    if(Math.abs(cross)<1e-8)continue;
+    const offset=b.a.clone().sub(a.a);
+    const along=offset.cross(b.d)/cross,across=offset.cross(a.d)/cross;
+    if(along>0&&along<1&&across>0&&across<1){a.cuts.push(along);b.cuts.push(across);}
+  }
+  const nodes=[];
+  function nodeAt(point,base){
+    const found=nodes.find(node=>Math.abs(node.base-base)<=.2&&node.point.distanceToSquared(point)<=tolerance*tolerance);
+    if(found)return found;
+    const node={point,base,links:[]};nodes.push(node);return node;
+  }
+  for(const edge of edges){
+    const chain=edge.cuts.sort((a,b)=>a-b).map(t=>nodeAt(edge.a.clone().addScaledVector(edge.d,t),edge.base));
+    for(let i=1;i<chain.length;i++){
+      const a=chain[i-1],b=chain[i];
+      if(a===b||a.links.some(link=>link.to===b))continue;
+      const out={to:b,height:edge.height},back={to:a,height:edge.height};
+      out.reverse=back;back.reverse=out;a.links.push(out);b.links.push(back);
+    }
+  }
+  for(const {point,links} of nodes)links.sort((a,b)=>
+    Math.atan2(a.to.point.y-point.y,a.to.point.x-point.x)-Math.atan2(b.to.point.y-point.y,b.to.point.x-point.x));
+  const faces=[];
+  for(const node of nodes)for(const first of node.links){
+    if(first.visited)continue;
+    const ring=[];let link=first,height=-Infinity;
+    while(!link.visited){
+      link.visited=true;ring.push(link.reverse.to);height=Math.max(height,link.height);
+      const {links}=link.to,index=links.indexOf(link.reverse);
+      link=links[(index+links.length-1)%links.length];
+    }
+    const points=ring.map(vertex=>vertex.point);
+    const area=T.ShapeUtils.area(points);
+    if(link!==first||area<.06)continue;
+    // Edges that jut into the room are walked twice. Remove the return trips.
+    for(let i=0;i<points.length&&points.length>=3;i++){
+      const next=(i+1)%points.length,following=(i+2)%points.length;
+      if(points[i]!==points[following])continue;
+      points.splice(Math.max(next,following),1);points.splice(Math.min(next,following),1);i=-1;
+    }
+    if(points.length>=3)faces.push({points,area,height,base:node.base});
+  }
+  return faces.sort((a,b)=>a.area-b.area);
+}
+function roofContains(points,point){
+  let inside=false;
+  for(let i=0,j=points.length-1;i<points.length;j=i++){
+    const a=points[j],b=points[i],d=b.clone().sub(a),offset=point.clone().sub(a);
+    const fraction=offset.dot(d)/d.lengthSq();
+    if(fraction>=0&&fraction<=1&&Math.abs(offset.cross(d))<=.12*d.length())return true;
+    if((a.y>point.y)!==(b.y>point.y)&&point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+  }
+  return inside;
+}
+let roofFacesCache={key:'',faces:[]};
+function roofTarget(location){
+  objects.updateMatrixWorld(true);
+  const walls=activeBuildWalls();
+  const key=walls.map(wall=>wall.matrixWorld.elements.join(',')).join('|');
+  if(key!==roofFacesCache.key)roofFacesCache={key,faces:enclosedWallFaces(walls)};
+  for(const room of roofFacesCache.faces){
+    const hit=ray.ray.intersectPlane(new T.Plane(v(0,1,0),-room.height),v());
+    if(![hit,location].some(p=>p&&roofContains(room.points,new T.Vector2(p.x,p.z))))continue;
+    const bounds=new T.Box2().setFromPoints(room.points),center=bounds.getCenter(new T.Vector2());
+    return {position:v(center.x,room.height,center.y),angle:0,
+      footprint:room.points.map(p=>[p.x-center.x,p.y-center.y])};
+  }
+  return null;
+}
+function fitRoofGeometry(object,footprint){
+  const signature=JSON.stringify(footprint);
+  if(object.userData.roofSignature===signature)return;
+  const style=object.userData.buildType,mesh=object.userData.roofMesh;
+  const points=footprint.map(([x,z])=>new T.Vector2(x,z));
+  const bounds=new T.Box2().setFromPoints(points),size=bounds.getSize(new T.Vector2());
+  const crossAxis=size.x>size.y?'y':'x';
+  const low=bounds.min[crossAxis],high=bounds.max[crossAxis],ridge=(low+high)/2,span=Math.max(.01,high-low);
+  const rise=Math.min(1.05,span*.5),eave=.12;
+  const segments=points.map((p,i)=>new T.Line3(v(p.x,0,p.y),v(points[(i+1)%points.length].x,0,points[(i+1)%points.length].y)));
+  function height(p){
+    if(style==='Flat roof')return eave;
+    if(style==='Shed roof')return eave+rise*(p[crossAxis]-low)/span;
+    if(style==='Gable roof')return eave+rise*(1-2*Math.abs(p[crossAxis]-ridge)/span);
+    const point=v(p.x,0,p.y),nearest=v();
+    const distance=Math.min(...segments.map(edge=>edge.closestPointToPoint(point,true,nearest).distanceTo(point)));
+    return eave+rise*Math.min(1,2*distance/span);
+  }
+  const vertices=[];
+  function triangle(a,b,c,y=height){
+    if(b.clone().sub(a).cross(c.clone().sub(a))>0)[b,c]=[c,b];
+    for(const p of [a,b,c])vertices.push(p.x,y(p),p.y);
+  }
+  function gableHalf(tri,side){
+    const polygon=[];
+    for(let i=0;i<tri.length;i++){
+      const a=tri[i],b=tri[(i+1)%tri.length],da=a[crossAxis]-ridge,db=b[crossAxis]-ridge;
+      if(side*da>=0)polygon.push(a);
+      if(da*db<0)polygon.push(a.clone().lerp(b,da/(da-db)));
+    }
+    for(let i=1;i+1<polygon.length;i++)triangle(polygon[0],polygon[i],polygon[i+1]);
+  }
+  for(const indices of T.ShapeUtils.triangulateShape(points,[])){
+    const [a,b,c]=indices.map(i=>points[i]);
+    if(style==='Gable roof'){gableHalf([a,b,c],-1);gableHalf([a,b,c],1);}
+    else if(style==='Hip roof'){
+      const center=a.clone().add(b).add(c).divideScalar(3);
+      for(const [p,q] of [[a,b],[b,c],[c,a]]){
+        const mid=p.clone().lerp(q,.5);triangle(p,mid,center);triangle(mid,q,center);
+      }
+    }else triangle(a,b,c);
+    // Close the underside.
+    const above=vertices.length;
+    triangle(a,b,c,()=>0);
+    const bottom=vertices.splice(above);
+    vertices.push(...bottom.slice(0,3),...bottom.slice(6,9),...bottom.slice(3,6));
+  }
+  for(let i=0;i<points.length;i++){
+    const a=points[i],b=points[(i+1)%points.length];
+    const rim=style==='Gable roof'&&(a[crossAxis]-ridge)*(b[crossAxis]-ridge)<0
+      ?[a,a.clone().lerp(b,(ridge-a[crossAxis])/(b[crossAxis]-a[crossAxis])),b]:[a,b];
+    for(let j=1;j<rim.length;j++){
+      const p=rim[j-1],q=rim[j],py=height(p),qy=height(q);
+      vertices.push(p.x,0,p.y,p.x,py,p.y,q.x,qy,q.y,p.x,0,p.y,q.x,qy,q.y,q.x,0,q.y);
+    }
+  }
+  mesh.geometry.dispose();
+  mesh.geometry=new T.BufferGeometry();
+  mesh.geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  mesh.geometry.computeVertexNormals();mesh.geometry.computeBoundingBox();
+  mesh.material.side=T.DoubleSide;
+  object.userData.localBounds=mesh.geometry.boundingBox.clone();
+  object.userData.roofFootprint=footprint;object.userData.roofSignature=signature;
+}
 function placementTarget(e){
   const isWindow=placing==='Window', hole=isHole(placing);
   cast(e);
   const location=ray.ray.intersectPlane(new T.Plane(v(0,1,0),isWindow?-1.525:0),v());
-  if(fitRoof&&roofStyles.includes(placing)){
-    const rooms=sceneAssets.filter(o=>o.parent&&o.userData.roomWalls);
-    const room=pickSceneObject(rooms);
-    if(!room)return null;
-    const bounds=objectLocalBounds(room), size=bounds.getSize(v()).multiply(room.scale);
-    return {position:room.localToWorld(v(0,bounds.max.y,0)),angle:room.rotation.y,
-      scale:v(size.x/2+.1,1,size.z/2+.1)};
-  }
+  if(fitRoof&&roofStyles.includes(placing))return roofTarget(location);
   if(isDoorOrWindow(placing)||hole){
     objects.updateMatrixWorld(true);
     const walls=activeBuildWalls();
