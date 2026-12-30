@@ -842,8 +842,8 @@ const buildItems={
   Ground:g=>box(g,'Ground',[2,.036,2],[0,.018,0],0xffffff),
   Street:g=>{
     box(g,'Road',[35,.08,9],[0,-.026,0],0x333f49);
-    box(g,'Curb',[17,.14,.2],[0,.01,-4.6],0x9d9b96);
-    for(let x=-14;x<15;x+=3)box(g,'Road marking',[1.8,.012,.07],[x,.022,-1.8],0xd3c8a8);
+    box(g,'Curb',[17,.14,.2],[0,.01,-4.4],0x9d9b96);
+    for(let x=-15;x<=15;x+=3)box(g,'Road marking',[1.8,.012,.07],[x,.022,0],0xd3c8a8);
   },
   Room:g=>{
     box(g,'Floor',[2.15,.06,2.15],[0,.03,0],0xc8c7bf);
@@ -984,20 +984,26 @@ function addBuildPiece(type,position,scale=v(1,1,1),angle=0){
   while(sceneAssets.some(o=>o.parent&&o.name===item.name))item.name=type+' '+suffix++;
   item.position.copy(position);item.scale.copy(scale);item.rotation.y=angle;
   objects.add(item);sceneAssets.push(item);wallCutsDirty=true;
-  applyFinish(item,{grayscale:true});
+  if(type!=='Ground'&&type!=='Street')applyFinish(item,{grayscale:true});
   if(item.userData.ground){raiseGround(item);texturedObjects.add(item);updateSurface(item);}
   return item;
 }
 function layoutPlacement(type,start,end){
   const center=start.clone().lerp(end,.5);
-  if(type==='Wall'||type==='Street'){
-    return [center,v(start.distanceTo(end)/(type==='Street'?35:2),1,1),Math.atan2(start.z-end.z,end.x-start.x)];
+  if(type==='Wall'){
+    return [center,v(start.distanceTo(end)/2,1,1),Math.atan2(start.z-end.z,end.x-start.x)];
   }
-  return [center,v(Math.abs(end.x-start.x)/2,1,Math.abs(end.z-start.z)/2),0];
+  const width=Math.abs(end.x-start.x),depth=Math.abs(end.z-start.z);
+  if(type==='Street'){
+    return width>=depth
+      ?[center,v(width/35,1,depth/9),0]
+      :[center,v(depth/35,1,width/9),Math.PI/2];
+  }
+  return [center,v(width/2,1,depth/2),0];
 }
 function usableBuildDrag(type,start,end){
   if(!start)return false;
-  if(type==='Wall'||type==='Street')return start.distanceTo(end)>=.1;
+  if(type==='Wall')return start.distanceTo(end)>=.1;
   return Math.abs(start.x-end.x)>=.1&&Math.abs(start.z-end.z)>=.1;
 }
 function beginPlacement(type){
@@ -1057,7 +1063,7 @@ function previewPlacement(target,shift=false){
 function finishPlacement(target){
   const staff=staffTools.includes(placing);
   const type=buildDragType??placing;
-  if(staff&&(!target||type!=='Street'&&!usableBuildDrag(type,buildStart,target.position))){
+  if(staff&&(!target||!usableBuildDrag(type,buildStart,target.position))){
     clearBuildDrag();previewPlacement(target);return;
   }
   if(!target)return;
@@ -1121,7 +1127,7 @@ function renderBuildTools(){
     list.replaceChildren(...types.map(type=>{
       const control=button(type,()=>beginPlacement(type));
       const icon=document.createElement('img');icon.alt='';icon.src=buildIcon(type);
-      control.prepend(icon);control.title=type==='Street'?'Drag to draw a street · Click to place a full street':type==='Wall'?'Drag to draw a wall · Hold Shift when starting to draw a room':isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+(type==='Ground'?'ground patch':type.toLowerCase()):'Click the grid to place a '+type.toLowerCase();
+      control.prepend(icon);control.title=type==='Street'?'Drag between opposite corners to draw a street':type==='Wall'?'Drag to draw a wall · Hold Shift when starting to draw a room':isHole(type)?'Click a wall to place a cutout':isDoorOrWindow(type)?'Click a wall to place at the cursor height':layoutTools.includes(type)?'Drag on the grid to draw a '+(type==='Ground'?'ground patch':type.toLowerCase()):'Click the grid to place a '+type.toLowerCase();
       control.setAttribute('aria-pressed',placing===type);return control;
     }));
     if(!types.length)list.append(heading('No matching build items','span'));
