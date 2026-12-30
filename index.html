@@ -318,7 +318,6 @@ header{flex:none}
 <script type="module">
 import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 const $=id=>document.getElementById(id), v=(...a)=>new T.Vector3(...a);
 const scene=new T.Scene();scene.background=new T.Color(0x29354a);
@@ -1281,6 +1280,100 @@ function subtractOpening(panel,outline){
   }
   return pieces;
 }
+function clipPanel(panel,outline){
+  for(let i=0;i<outline.length&&panel.length>=3;i++){
+    [panel]=splitPanel(panel,outline[i],outline[(i+1)%outline.length]);
+  }
+  return panel;
+}
+function wallSkin(holes){
+  const depths=[...new Set([-.075,.075,...holes.flatMap(h=>[h.back,h.front])])].sort((a,b)=>a-b);
+  const layers=[];
+  for(let i=1;i<depths.length;i++){
+    const back=depths[i-1],front=depths[i],mid=(back+front)/2;
+    if(front-back<1e-8)continue;
+    const cuts=holes.filter(h=>mid>h.back&&mid<h.front).map(h=>h.outline);
+    const panels=cuts.reduce((pieces,cut)=>pieces.flatMap(panel=>subtractOpening(panel,cut)),[wallFace]);
+    layers.push({back,front,cuts,panels});
+  }
+  const vertices=[],outline=[];
+  const vertex=(p,z)=>[p.x,p.y-1.25,z];
+  function face(a,b,c,z,reverse){
+    const area=b.clone().sub(a).cross(c.clone().sub(a));
+    if(Math.abs(area)<1e-10)return;
+    if((area<0)!==reverse)[b,c]=[c,b];
+    vertices.push(...vertex(a,z),...vertex(b,z),...vertex(c,z));
+  }
+  function cap(panel,z,reverse){
+    for(let i=1;i+1<panel.length;i++)face(panel[0],panel[i],panel[i+1],z,reverse);
+  }
+  function fullFace(cuts,z,reverse){
+    const bounds=cuts.map(cut=>new T.Box2().setFromPoints(cut));
+    if(bounds.some(({min,max},i)=>min.x<=-1||min.y<=0||max.x>=1||max.y>=2.5||
+      bounds.slice(0,i).some(other=>bounds[i].intersectsBox(other))))return false;
+    // A single triangulated surface shares vertices around interior cutouts.
+    const points=[...wallFace,...cuts.flat()];
+    for(const [a,b,c] of T.ShapeUtils.triangulateShape([...wallFace],cuts.map(cut=>[...cut]))){
+      face(points[a],points[b],points[c],z,reverse);
+    }
+    return true;
+  }
+  function exposedCap(panel,z,neighbor,reverse){
+    const covered=[];
+    for(const cut of neighbor.cuts){
+      const open=clipPanel(panel,cut);
+      if(open.length<3)continue;
+      const pieces=covered.reduce((remaining,previous)=>remaining.flatMap(piece=>subtractOpening(piece,previous)),[open]);
+      for(const piece of pieces)cap(piece,z,reverse);
+      covered.push(cut);
+    }
+  }
+  function contains(p,polygon){
+    return polygon.every((a,i)=>{
+      const b=polygon[(i+1)%polygon.length];
+      return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)>=-1e-10;
+    });
+  }
+  for(let index=0;index<layers.length;index++){
+    const {panels,cuts,back,front}=layers[index];
+    const previous=layers[index-1],next=layers[index+1];
+    const fullBack=!previous&&fullFace(cuts,back,true),fullFront=!next&&fullFace(cuts,front,false);
+    const corners=panels.flat();
+    for(const panel of panels){
+      if(previous)exposedCap(panel,back,previous,true);else if(!fullBack)cap(panel,back,true);
+      if(next)exposedCap(panel,front,next,false);else if(!fullFront)cap(panel,front,false);
+      for(let i=0;i<panel.length;i++){
+        const a=panel[i],b=panel[(i+1)%panel.length];
+        const direction=b.clone().sub(a),length=direction.length();
+        if(length<1e-8)continue;
+        // Split wherever an adjacent panel meets this edge, then keep only the exposed spans.
+        const joins=[0,1];
+        for(const p of corners){
+          const offset=p.clone().sub(a),t=offset.dot(direction)/(length*length);
+          if(t>1e-8&&t<1-1e-8&&Math.abs(offset.cross(direction))<1e-8*length)joins.push(t);
+        }
+        joins.sort((x,y)=>x-y);
+        for(let j=1;j<joins.length;j++){
+          const start=joins[j-1],end=joins[j];
+          if(end-start<1e-8)continue;
+          const p=a.clone().addScaledVector(direction,start),q=a.clone().addScaledVector(direction,end);
+          const outside=p.clone().lerp(q,.5).addScaledVector(new T.Vector2(direction.y,-direction.x),1e-6/length);
+          if(contains(outside,wallFace)&&!cuts.some(cut=>contains(outside,cut)))continue;
+          const pb=vertex(p,back),qb=vertex(q,back),pf=vertex(p,front),qf=vertex(q,front);
+          vertices.push(...pb,...qb,...qf,...pb,...qf,...pf);
+          if(!index)outline.push(...pb,...qb);
+          if(index===layers.length-1)outline.push(...pf,...qf);
+        }
+      }
+    }
+  }
+  for(const p of wallFace)outline.push(...vertex(p,-.075),...vertex(p,.075));
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  geometry.computeVertexNormals();
+  geometry.userData.wallOutline=outline;
+  return geometry;
+}
 function wallOpening(opening,inverse){
   const type=opening.userData.buildType, hole=isHole(type), door=type==='Door';
   const transform=inverse.clone().multiply(opening.matrixWorld);
@@ -1349,22 +1442,7 @@ function updateWallCuts(){
     mesh.userData.cuts=signature;
     mesh.geometry.dispose();
     if(!holes.length){mesh.geometry=new T.BoxGeometry(2,2.5,.15);continue;}
-    const layers=[...new Set([-.075,.075,...holes.flatMap(h=>[h.back,h.front])])].sort((a,b)=>a-b);
-    const panels=[];
-    for(let i=1;i<layers.length;i++){
-      const back=layers[i-1],front=layers[i],middle=(back+front)/2;
-      if(front-back<1e-8)continue;
-      let pieces=[wallFace];
-      for(const hole of holes){
-        if(middle>hole.back&&middle<hole.front)pieces=pieces.flatMap(panel=>subtractOpening(panel,hole.outline));
-      }
-      for(const piece of pieces){
-        const geometry=new T.ExtrudeGeometry(new T.Shape(piece),{depth:front-back,bevelEnabled:false});
-        panels.push(geometry.translate(0,-1.25,back));
-      }
-    }
-    mesh.geometry=panels.length?mergeGeometries(panels):new T.BoxGeometry(0,0,0);
-    for(const panel of panels)panel.dispose();
+    mesh.geometry=wallSkin(holes);
   }
 }
 const originalFinish=new WeakMap();
@@ -4017,6 +4095,13 @@ const outlineCache=new WeakMap();
 const outlineMaterial=new T.LineBasicMaterial({color:0xa8b4c2,transparent:true,opacity:.42});
 const buildEdgeMaterial=new T.LineBasicMaterial({color:0x73736e,transparent:true,opacity:.22});
 const eraseEdgeMaterial=new T.LineBasicMaterial({color:0xff665d,depthTest:false});
+function editorEdges(geometry,angle){
+  const outline=geometry.userData.wallOutline;
+  if(!outline)return new T.EdgesGeometry(geometry,angle);
+  const edges=new T.BufferGeometry();
+  edges.setAttribute('position',new T.Float32BufferAttribute(outline,3));
+  return edges;
+}
 function updateBuildEdges(){
   const visible=tab==='Workspace';
   buildGrid.visible=visible;grid.visible=!visible;
@@ -4029,7 +4114,7 @@ function updateBuildEdges(){
     let lines=mesh.userData.buildEdges;
     if(visible&&mesh.userData.edgeSource!==mesh.geometry){
       if(lines){lines.removeFromParent();lines.geometry.dispose();}
-      lines=new T.LineSegments(new T.EdgesGeometry(mesh.geometry),buildEdgeMaterial);
+      lines=new T.LineSegments(editorEdges(mesh.geometry),buildEdgeMaterial);
       lines.layers.set(1);lines.renderOrder=9;mesh.add(lines);
       mesh.userData.buildEdges=lines;mesh.userData.edgeSource=mesh.geometry;
     }
@@ -4057,8 +4142,12 @@ function drawStage(){
   const addOutline=mesh=>{
     if(!mesh.isMesh)return;
     let outline=outlineCache.get(mesh);
+    if(outline&&outline.userData.source!==mesh.geometry){
+      outline.removeFromParent();outline.geometry.dispose();outline=null;
+    }
     if(!outline){
-      outline=new T.LineSegments(new T.EdgesGeometry(mesh.geometry,mesh.geometry.type==='SphereGeometry'?11:22),outlineMaterial);
+      outline=new T.LineSegments(editorEdges(mesh.geometry,mesh.geometry.type==='SphereGeometry'?11:22),outlineMaterial);
+      outline.userData.source=mesh.geometry;
       outline.matrixAutoUpdate=false;outline.layers.set(1);outlineCache.set(mesh,outline);outlines.add(outline);
     }
     outline.visible=true;outline.matrix.copy(mesh.matrixWorld);outline.matrixWorldNeedsUpdate=true;
