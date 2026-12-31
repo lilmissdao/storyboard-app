@@ -311,7 +311,10 @@ header{flex:none}
     <button data-pan="right" aria-label="Pan right" title="Pan right">→</button>
     <button data-pan="down" aria-label="Pan down" title="Pan down">↓</button>
   </div>
-  <div id="object-menu" class="build-menu" hidden><div id="ground-material-menu" hidden></div><button id="save-as-asset" hidden>Save as asset</button><button id="clone-object" title="Clone (Ctrl/⌘+D)">Clone</button><button id="delete-object">Delete</button></div>
+  <div id="object-menu" class="build-menu" hidden>
+    <div id="object-menu-main"><button id="choose-ground-material" aria-controls="ground-material-menu" hidden>Choose Material</button><button id="save-as-asset" hidden>Save as asset</button><button id="clone-object" title="Clone (Ctrl/⌘+D)">Clone</button><button id="delete-object">Delete</button></div>
+    <div id="ground-material-menu" aria-label="Ground materials" hidden></div>
+  </div>
   <form id="save-asset-form" class="build-menu" aria-label="Save as asset" hidden>
     <label>Asset name<input id="saved-asset-name" type="text" maxlength="80" required></label>
     <label>Folder<select id="saved-asset-folder"></select></label>
@@ -1528,11 +1531,12 @@ function applyFinish(object,finish){
       const hsl=material.color.getHSL({},T.SRGBColorSpace);
       material.color.setHSL(hsl.h,finish?.grayscale?0:Math.min(1,hsl.s*(finish?.saturation??100)/100),hsl.l,T.SRGBColorSpace);
     }
-    material.opacity=base.opacity*(finish?.opacity??100)/100;
+    const isWater=object.userData.ground?.material==='Water';
+    material.opacity=base.opacity*(finish?.opacity??100)/100*(isWater?.66:1);
     const transparent=base.transparent||material.opacity<1;
     if(material.transparent!==transparent)material.needsUpdate=true;
     material.transparent=transparent;
-    material.depthWrite=transparent&&finish?.opacity<100?false:base.depthWrite;
+    material.depthWrite=isWater||transparent&&finish?.opacity<100?false:base.depthWrite;
     mesh.castShadow=base.castShadow&&material.opacity>=1;
   }
 }
@@ -1576,6 +1580,26 @@ function configureSurface(mesh,record,ground){
   diffuseColor.rgb = mix(diffuseColor.rgb, surfacePixel.rgb, surfacePixel.a);
 #endif`);
   };
+  if(ground){
+    record.water={enabled:{value:false},tiles:{value:new T.Vector2(1,1)}};
+    mesh.material.onBeforeCompile=shader=>{
+      shader.uniforms.waterEnabled=record.water.enabled;
+      shader.uniforms.waterTiles=record.water.tiles;
+      shader.uniforms.waterTime=waterClock;
+      shader.fragmentShader=`uniform bool waterEnabled;uniform vec2 waterTiles;uniform float waterTime;
+${shader.fragmentShader}`.replace('#include <map_fragment>',`
+#ifdef USE_MAP
+  vec2 sampleUv = vMapUv;
+  if (waterEnabled) {
+    vec2 p = vMapUv * waterTiles;
+    float rippleX = sin(p.y * 12.566 + p.x * 6.283 - waterTime * 1.8);
+    float rippleY = sin(p.x * 18.850 - p.y * 6.283 + waterTime * 1.3);
+    sampleUv = clamp(sampleUv + vec2(rippleX, rippleY) * 0.025 / waterTiles, 0.0, 1.0);
+  }
+  diffuseColor *= texture2D(map, sampleUv);
+#endif`);
+    };
+  }
   mesh.material.map=record.texture;
   mesh.material.needsUpdate=true;
 }
@@ -1638,8 +1662,9 @@ function chartDimensions(object,chart){
   const height=chart.root.localToWorld(edge).distanceTo(chart.root.localToWorld(v()));
   return {width:Math.max(.00001,width),height:Math.max(.00001,height)};
 }
-const groundColors={Grass:[76,108,47],Pavement:[126,128,131],Dirt:[127,90,61],Asphalt:[58,63,69]};
+const groundColors={Grass:[76,108,47],Pavement:[126,128,131],Dirt:[127,90,61],Asphalt:[58,63,69],Water:[42,116,153]};
 const groundTiles=new Map();
+const waterClock={value:0};
 function applyGroundOrder(object){
   const order=object.userData.ground.order;
   const mesh=object.children[0];
@@ -1655,6 +1680,7 @@ function raiseGround(object){
 }
 function setGroundMaterial(object,material){
   object.userData.ground.material=material;
+  applyFinish(object,object.userData.finish);
   raiseGround(object);
   updateSurface(object);
   markDirty();
@@ -1690,6 +1716,19 @@ function groundTile(name){
   const color=groundColors[name],tile=document.createElement('canvas');
   tile.width=tile.height=256;
   const ctx=tile.getContext('2d');
+  if(name==='Water'){
+    const image=ctx.createImageData(tile.width,tile.height);
+    for(let y=0;y<tile.height;y++)for(let x=0;x<tile.width;x++){
+      const u=x/tile.width*Math.PI*2,v=y/tile.height*Math.PI*2;
+      const wave=Math.sin(v*4+Math.sin(u*2+v)*.8+Math.cos(u*3-v)*.45);
+      const littleWave=Math.sin(u*3-v*6+Math.cos(v+u)*.7);
+      const crest=Math.pow(Math.max(0,wave*.72+littleWave*.28),7);
+      const shade=wave*6+littleWave*4+crest*65;
+      const at=(y*tile.width+x)*4;
+      image.data.set([color[0]+shade*.8,color[1]+shade,color[2]+shade,255],at);
+    }
+    ctx.putImageData(image,0,0);groundTiles.set(name,tile);return tile;
+  }
   ctx.fillStyle='rgb('+color.join(',')+')';ctx.fillRect(0,0,256,256);
   let seed=42;
   const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
@@ -1707,7 +1746,8 @@ function groundTile(name){
 }
 function drawSurfaceLayers(record,layers,dimensions,ground,finish){
   const aspect=Math.max(.001,dimensions.width/dimensions.height);
-  const signature=JSON.stringify([aspect,ground&&[dimensions,ground.material,ground.scale,finish?.color,finish?.saturation],layers,layers.map(layer=>surfaceImages.has(layer.id))]);
+  const color=ground?.material==='Water'?finish?.waterColor:finish?.color;
+  const signature=JSON.stringify([aspect,finish?.grayscale,ground&&[dimensions,ground.material,ground.scale,color,finish?.saturation],layers,layers.map(layer=>surfaceImages.has(layer.id))]);
   if(record.signature===signature)return;
   record.signature=signature;
   const {canvas,texture}=record;
@@ -1736,7 +1776,7 @@ function drawSurfaceLayers(record,layers,dimensions,ground,finish){
       ctx.fillStyle=pattern;ctx.fillRect(0,0,width,height);
     }else ctx.drawImage(image,x,y,w,h);
   }
-  if(ground||finish?.grayscale)recolorGround(ctx,width,height,finish);
+  if(ground||finish?.grayscale)recolorGround(ctx,width,height,{...finish,color});
   texture.needsUpdate=true;
 }
 function updateSurface(object){
@@ -1746,6 +1786,7 @@ function updateSurface(object){
   const drawn=new Set();
   for(const mesh of finishMeshes(object)){
     const chart=surfaceChart(object,mesh);
+    const dimensions=chartDimensions(object,chart);
     let canvasRecord=surfaceCanvases.get(chart.root);
     if(!canvasRecord){
       const canvas=document.createElement('canvas'), texture=new T.CanvasTexture(canvas);
@@ -1753,12 +1794,16 @@ function updateSurface(object){
       canvasRecord={canvas,texture};surfaceCanvases.set(chart.root,canvasRecord);
     }
     if(!drawn.has(chart.root)){
-      drawSurfaceLayers(canvasRecord,layers,chartDimensions(object,chart),ground,object.userData.finish);drawn.add(chart.root);
+      drawSurfaceLayers(canvasRecord,layers,dimensions,ground,object.userData.finish);drawn.add(chart.root);
     }
     let record=surfaceMaterials.get(mesh);
     if(!record){
       record={root:chart.root,texture:canvasRecord.texture,originalMap:mesh.material.map,originalCompile:mesh.material.onBeforeCompile};
       surfaceMaterials.set(mesh,record);configureSurface(mesh,record,ground);
+    }
+    if(record.water){
+      record.water.enabled.value=ground.material==='Water';
+      record.water.tiles.value.set(Math.max(.25,dimensions.width/ground.scale),Math.max(.25,dimensions.height/ground.scale));
     }
     bindSurfaceGeometry(mesh,record,chart);
   }
@@ -1894,7 +1939,7 @@ function finishInspector(object){
     const row=heading('Ground material','label'), material=document.createElement('select');
     material.append(...Object.keys(groundColors).map(name=>new Option(name,name)));
     material.value=ground.material;material.setAttribute('aria-label','Ground material');
-    material.onchange=()=>setGroundMaterial(object,material.value);
+    material.onchange=()=>{setGroundMaterial(object,material.value);renderUI();};
     row.append(material);panel.append(row);
     const scaleRow=heading('Material scale','label'), scale=document.createElement('input'), value=document.createElement('output');
     scale.type='range';scale.min=10;scale.max=400;scale.value=100*ground.scale;
@@ -1915,19 +1960,20 @@ function finishInspector(object){
   gray.onchange=()=>setFinish('grayscale',gray.checked);
   grayscale.prepend(gray);
   const sample=finishMeshes(object)[0];
-  color.value=readable.color??(ground?'#808080':'#'+originalFinish.get(sample).color.getHexString());
+  const colorKey=ground?.material==='Water'?'waterColor':'color';
+  color.value=readable[colorKey]??(ground?.material==='Water'?'#2a7499':ground?'#808080':'#'+originalFinish.get(sample).color.getHexString());
   if(ground){
     color.setAttribute('aria-label','Ground color');
     const controls=document.createElement('span');
     controls.className='ground-color-controls';
     const none=heading('None','output');
     const reset=button('Reset color',()=>{
-      const {color:previousColor,...finish}=object.userData.finish??{};
+      const finish={...object.userData.finish};delete finish[colorKey];
       applyFinish(object,finish);markDirty();renderUI();
     });
     const showOverride=active=>{none.hidden=active;reset.hidden=!active;};
-    showOverride(!!readable.color);
-    color.oninput=()=>{raiseGround(object);setFinish('color',color.value);showOverride(true);};
+    showOverride(!!readable[colorKey]);
+    color.oninput=()=>{raiseGround(object);setFinish(colorKey,color.value);showOverride(true);};
     controls.append(color,none,reset);colorLabel.append(controls);
   }else{
     color.oninput=()=>setFinish('color',color.value);
@@ -3280,7 +3326,7 @@ function applyObjectState(object,state){
     const transform=state.roomWallTransforms?.[w.userData.roomSide];
     if(transform){w.name=transform.name??w.name;w.position.fromArray(transform.position);w.rotation.fromArray(transform.rotation);w.scale.fromArray(transform.scale);}
   });
-  if(state.finish||object.userData.finish)applyFinish(object,state.finish);
+  if(state.finish||object.userData.finish||object.userData.ground)applyFinish(object,state.finish);
   object.userData.roomWalls?.forEach(w=>{
     const appearance=state.roomWallTransforms?.[w.userData.roomSide];
     if(appearance?.finish)applyFinish(w,appearance.finish);
@@ -4254,11 +4300,19 @@ renderer.domElement.addEventListener('contextmenu',e=>{
 });
 function showSelectionMenu(e,object,rig){
   $('save-as-asset').hidden=!object;
-  const materials=$('ground-material-menu'), ground=selected?.structure?null:object?.userData.ground;
-  materials.hidden=!ground;
+  const main=$('object-menu-main'),materials=$('ground-material-menu'),choose=$('choose-ground-material');
+  const ground=object?.userData.ground;
+  main.hidden=false;materials.hidden=true;choose.hidden=!ground;
   materials.replaceChildren();
+  function positionMenu(){
+    objectMenu.style.left=T.MathUtils.clamp(e.clientX,0,Math.max(0,innerWidth-objectMenu.offsetWidth))+'px';
+    objectMenu.style.top=T.MathUtils.clamp(e.clientY,0,Math.max(0,innerHeight-objectMenu.offsetHeight))+'px';
+  }
   if(ground){
-    const label=heading('Ground material','span');label.className='ground-menu-title';
+    const back=button('← Back',()=>{
+      materials.hidden=true;main.hidden=false;positionMenu();choose.focus({preventScroll:true});
+    });
+    back.setAttribute('aria-label','Return to main menu');
     const choices=Object.keys(groundColors).map(name=>{
       const choice=button(name,()=>{
         setGroundMaterial(object,name);objectMenu.hidden=true;renderUI();
@@ -4267,12 +4321,15 @@ function showSelectionMenu(e,object,rig){
       choice.setAttribute('aria-pressed',name===ground.material);
       return choice;
     });
-    materials.append(label,...choices);
+    materials.append(back,...choices);
+    choose.onclick=()=>{
+      main.hidden=true;materials.hidden=false;positionMenu();
+      (materials.querySelector('[aria-pressed=true]')??back).focus({preventScroll:true});
+    };
   }
   objectMenu.hidden=false;
-  objectMenu.style.left=T.MathUtils.clamp(e.clientX,0,Math.max(0,innerWidth-objectMenu.offsetWidth))+'px';
-  objectMenu.style.top=T.MathUtils.clamp(e.clientY,0,Math.max(0,innerHeight-objectMenu.offsetHeight))+'px';
-  (materials.querySelector('button[aria-pressed=true]')??$(object?'save-as-asset':'clone-object')).focus({preventScroll:true});
+  positionMenu();
+  (ground?choose:$(object?'save-as-asset':'clone-object')).focus({preventScroll:true});
 }
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.button!==0)return;down=[e.clientX,e.clientY];orbitMoved=false;if(draw){const p=point(e);if(p)draw.points.push(p);renderer.domElement.setPointerCapture(e.pointerId);}});
 renderer.domElement.addEventListener('pointermove',e=>{
@@ -4651,6 +4708,7 @@ function drawStage(){
   finally{for(const [mesh,mask] of changed){mesh.layers.mask=mask;outlineCache.get(mesh).visible=false;}outlines.visible=false;}
 }
 function evaluate(t){
+if(shotExport)waterClock.value=t;
 applySky();const i=shotAt(t),local=t-shotOrigin({shot:i});
 const activeRigs=rigs.filter(r=>r.shot===i);
 for(const r of rigs){const active=activeRigs.includes(r);if(r.lamp)r.lamp.visible=active;const focused=rigSelection();r.root.visible=active;r.line.visible=active&&!r.noPath&&(!isolated||r===focused);if(!active)continue;
@@ -5044,7 +5102,7 @@ function updateSceneSurfaces(){
   surfaceUpdates=false;
   for(const object of texturedObjects)if(object.parent)updateSurface(object);
 }
-function frame(now){requestAnimationFrame(frame);if(shotExport){previous=now;return;}if(playing){
+function frame(now){requestAnimationFrame(frame);if(shotExport){previous=now;return;}waterClock.value=now*.001;if(playing){
   const limit=previewPlayback===null?totalDuration():shotOrigin({shot:previewPlayback})+shotLength({shot:previewPlayback});
   const next=time+Math.max(0,(now-previous)/1000);
   if(next>=limit){
