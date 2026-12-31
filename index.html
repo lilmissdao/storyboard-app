@@ -198,6 +198,9 @@ header{flex:none}
 #save-asset-form[hidden]{display:none}
 #save-asset-form label{display:grid;gap:4px;margin:0}
 #save-asset-form label[hidden]{display:none}
+#save-asset-form .save-asset-favorite{display:flex;justify-content:flex-start;gap:5px}
+#save-asset-form .save-asset-favorite span{color:var(--muted)}
+#save-asset-form .save-asset-favorite:has(input:checked) span{color:#ffdb3d}
 #save-asset-form .row{justify-content:flex-end}
 #save-asset-form .row button{width:auto}
 #save-asset-form output:empty{display:none}
@@ -308,11 +311,12 @@ header{flex:none}
     <button data-pan="right" aria-label="Pan right" title="Pan right">→</button>
     <button data-pan="down" aria-label="Pan down" title="Pan down">↓</button>
   </div>
-  <div id="object-menu" class="build-menu" hidden><div id="ground-material-menu" hidden></div><button id="save-as-asset" hidden>Save as asset</button><button id="copy-object">Copy</button><button id="paste-object">Paste</button><button id="delete-object">Delete</button></div>
+  <div id="object-menu" class="build-menu" hidden><div id="ground-material-menu" hidden></div><button id="save-as-asset" hidden>Save as asset</button><button id="clone-object" title="Clone (Ctrl/⌘+D)">Clone</button><button id="delete-object">Delete</button></div>
   <form id="save-asset-form" class="build-menu" aria-label="Save as asset" hidden>
     <label>Asset name<input id="saved-asset-name" type="text" maxlength="80" required></label>
     <label>Folder<select id="saved-asset-folder"></select></label>
     <label id="saved-asset-new-folder-row" hidden>Folder name<input id="saved-asset-new-folder" type="text" maxlength="48"></label>
+    <label class="save-asset-favorite"><input id="saved-asset-favorite" type="checkbox"><span aria-hidden="true">★</span> Favorite</label>
     <div class="row"><button type="button" id="cancel-save-asset">Cancel</button><button type="submit" class="primary">Save</button></div>
     <output id="save-asset-feedback" aria-live="polite"></output>
   </form>
@@ -3755,6 +3759,7 @@ saveAssetForm.onsubmit=e=>{
   const thumbnail=members.length===1?assetThumbnail(members[0]):structureThumbnail(members);
   records.push({id,name,keys:members.map(sceneMemberKey),snapshot,thumbnail});
   if(folder)library.members[id]=folder;
+  if($('saved-asset-favorite').checked)library.favorites.push(id);
   commitHistory();
   const data=serializeProject();
   const items=projects.items.map(item=>item.id===project.id?{...item,assetLibrary:library,data}:item);
@@ -3765,11 +3770,10 @@ saveAssetForm.onsubmit=e=>{
   clearTimeout(assetToastTimer);assetToastTimer=setTimeout(()=>{toast.hidden=true;},2000);
 };
 let sceneClipboard=null;
-function copySelection(){
+function captureSelection(){
   const r=rigSelection();
   if(r){
-    sceneClipboard={kind:selected.kind==='path'||selected.kind==='node'?'path':'rig',
-      rig:rigState(r),duration:shotLength(r),point:r.root.position.toArray()};
+    return {kind:selected.kind==='path'||selected.kind==='node'?'path':'rig',rig:rigState(r),duration:shotLength(r)};
   }else if(selected?.object){
     const members=new Set(saveAssetSelection(selected.structure??new Set([selected.object])));
     for(const asset of sceneAssets){
@@ -3786,9 +3790,21 @@ function copySelection(){
       Object.assign(state,{position:position.toArray(),rotation:new T.Euler().setFromQuaternion(rotation).toArray(),scale:scale.toArray()});
       return {state,wall:object.userData.wallMesh?wallRoomId(object):null};
     });
-    sceneClipboard={kind:'objects',entries,projectId:currentProject().id,group:!!selected.structure};
-  }else return;
+    return {kind:'objects',entries,projectId:currentProject().id,group:!!selected.structure};
+  }
+  return null;
+}
+function copySelection(){
+  const data=captureSelection();
+  if(!data)return;
+  sceneClipboard=data;
   $('status').textContent='Copied';
+}
+function cloneSelection(){
+  const data=captureSelection();
+  if(!data)return;
+  if(data.kind==='objects')pasteObjects(data);
+  else pasteRig(data.kind==='path'?{...data,kind:'rig'}:data);
 }
 function pasteObjects(clipboard){
   const parts=[],walls=new Map(),offset=v(.45,0,.35);
@@ -4186,8 +4202,7 @@ function commitWallErase(e){
   markDirty();renderUI();
 }
 $('delete-object').onclick=()=>{objectMenu.hidden=true;deleteSelection();renderer.domElement.focus({preventScroll:true});};
-$('copy-object').onclick=()=>{objectMenu.hidden=true;copySelection();renderer.domElement.focus({preventScroll:true});};
-$('paste-object').onclick=()=>{objectMenu.hidden=true;pasteSelection();renderer.domElement.focus({preventScroll:true});};
+$('clone-object').onclick=()=>{objectMenu.hidden=true;cloneSelection();renderer.domElement.focus({preventScroll:true});};
 document.addEventListener('pointerdown',e=>{
   if(!objectMenu.contains(e.target))objectMenu.hidden=true;
   if(!saveAssetForm.hidden&&!saveAssetForm.contains(e.target)&&!savedAssetName.value.trim()&&!newAssetFolder.value.trim()){
@@ -4229,7 +4244,7 @@ renderer.domElement.addEventListener('contextmenu',e=>{
   if(rightDown&&Math.hypot(e.clientX-rightDown[0],e.clientY-rightDown[1])>6)return;
   const hit=pickDraggable(e);
   const object=hit?.item?.object,rig=hit?.rig;
-  if(!object&&!rig&&!sceneClipboard)return;
+  if(!object&&!rig)return;
   if(object&&!selectionIncludes(hit))select(objectSelection(object));
   else if(rig){
     const item=hit.item??rig;
@@ -4239,8 +4254,6 @@ renderer.domElement.addEventListener('contextmenu',e=>{
 });
 function showSelectionMenu(e,object,rig){
   $('save-as-asset').hidden=!object;
-  $('copy-object').hidden=$('delete-object').hidden=!object&&!rig;
-  $('paste-object').disabled=!sceneClipboard;
   const materials=$('ground-material-menu'), ground=selected?.structure?null:object?.userData.ground;
   materials.hidden=!ground;
   materials.replaceChildren();
@@ -4259,7 +4272,7 @@ function showSelectionMenu(e,object,rig){
   objectMenu.hidden=false;
   objectMenu.style.left=T.MathUtils.clamp(e.clientX,0,Math.max(0,innerWidth-objectMenu.offsetWidth))+'px';
   objectMenu.style.top=T.MathUtils.clamp(e.clientY,0,Math.max(0,innerHeight-objectMenu.offsetHeight))+'px';
-  (materials.querySelector('button[aria-pressed=true]')??$(object?'save-as-asset':rig?'copy-object':'paste-object')).focus({preventScroll:true});
+  (materials.querySelector('button[aria-pressed=true]')??$(object?'save-as-asset':'clone-object')).focus({preventScroll:true});
 }
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.button!==0)return;down=[e.clientX,e.clientY];orbitMoved=false;if(draw){const p=point(e);if(p)draw.points.push(p);renderer.domElement.setPointerCapture(e.pointerId);}});
 renderer.domElement.addEventListener('pointermove',e=>{
@@ -4336,6 +4349,7 @@ const editingControl=e.target.closest?.('input,textarea,select,[contenteditable]
 if(e.repeat||editingControl||$('projects-dialog').open)return;
 const commandKey=e.key.toLowerCase();
 if((e.ctrlKey||e.metaKey)&&!e.altKey&&(tab==='Workspace'||rigSelection())){
+  if(commandKey==='d'&&selected){e.preventDefault();cloneSelection();return;}
   if(commandKey==='c'&&selected){e.preventDefault();copySelection();return;}
   if(commandKey==='v'&&sceneClipboard){e.preventDefault();pasteSelection();return;}
 }
@@ -4753,16 +4767,48 @@ function stageProjection(world){
   const point=world.clone().project(view);
   return v((point.x+1)*stage.clientWidth/2,(1-point.y)*stage.clientHeight/2,point.z);
 }
-function resizeCorner(object,bounds){
-  let corner=null;
-  for(const x of [bounds.min.x,bounds.max.x]){
-    for(const z of [bounds.min.z,bounds.max.z]){
-    const sample=v(x,bounds.max.y,z);
-    const pixel=stageProjection(object?object.localToWorld(sample):sample);
-      if(pixel.z< -1||pixel.z>1)continue;
-      if(!corner||pixel.x>corner.x||pixel.x===corner.x&&pixel.y<corner.y)corner=pixel;
+let scaleCornerCache=null;
+function visibleScaleCorner(objectsToScale){
+  const width=stage.clientWidth,height=stage.clientHeight,meshes=[];
+  if(!width||!height)return null;
+  for(const object of objectsToScale){
+    object.updateWorldMatrix(true,true);
+    object.traverseVisible(mesh=>{
+      if(mesh.isMesh&&mesh.geometry.attributes.position)meshes.push(mesh);
+    });
+  }
+  view.updateMatrixWorld();
+  const camera=new T.Matrix4().multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse);
+  const cached=scaleCornerCache;
+  if(cached?.width===width&&cached.height===height&&cached.camera.equals(camera)&&
+    cached.meshes.length===meshes.length&&meshes.every((mesh,i)=>{
+      const entry=cached.meshes[i],position=mesh.geometry.attributes.position;
+      return entry.mesh===mesh&&entry.position===position&&entry.version===position.version&&entry.matrix.equals(mesh.matrixWorld);
+    }))return cached.corner;
+  const visible=[],screen=new T.Box2(),point=v(),project=new T.Matrix4();
+  for(const mesh of meshes){
+    const position=mesh.geometry.attributes.position;
+    project.multiplyMatrices(camera,mesh.matrixWorld);
+    for(let i=0;i<position.count;i++){
+      point.fromBufferAttribute(position,i).applyMatrix4(project);
+      if(point.z< -1||point.z>1)continue;
+      const x=(point.x+1)*width/2,y=(1-point.y)*height/2;
+      if(x<0||x>width||y<0||y>height)continue;
+      const pixel=new T.Vector2(x,y);visible.push(pixel);screen.expandByPoint(pixel);
     }
   }
+  const size=screen.getSize(new T.Vector2());
+  let corner=null,score=Infinity;
+  for(const pixel of visible){
+    const dx=(screen.max.x-pixel.x)/Math.max(1,size.x);
+    const dy=(pixel.y-screen.min.y)/Math.max(1,size.y);
+    const distance=dx*dx+dy*dy;
+    if(distance<score||distance===score&&pixel.x>corner.x){corner=pixel;score=distance;}
+  }
+  scaleCornerCache={width,height,camera,corner,meshes:meshes.map(mesh=>{
+    const position=mesh.geometry.attributes.position;
+    return {mesh,position,version:position.version,matrix:mesh.matrixWorld.clone()};
+  })};
   return corner;
 }
 function resizeFace(bounds,axis,side){
@@ -4807,8 +4853,8 @@ function selectedStructureBounds(){
 function beginStructureSizeEdit(){
   updateMountedOpenings();
   const bounds=selectedStructureBounds(),anchor=bounds.min.clone();
-  const corner=resizeCorner(null,bounds),base=stageProjection(anchor);
   const members=new Set(saveAssetSelection(selected.structure));
+  const corner=visibleScaleCorner(members),base=stageProjection(anchor);
   for(const candidate of sceneAssets){
     const wall=candidate.userData.mount?.wall;
     if(candidate.parent&&wall&&(members.has(wall)||members.has(wall.parent)))members.add(candidate);
@@ -4850,7 +4896,7 @@ function beginSizeEdit(object,axis,side){
   }
   const anchorPoint=axis?resizeFace(bounds,axis,-side):isHole(object.userData.buildType)?center:bounds.min.clone();
   if(fixedDepth)anchorPoint.z=center.z;
-  const corner=axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
+  const corner=axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):visibleScaleCorner([object]);
   const base=stageProjection(object.localToWorld(anchorPoint.clone()));
   const projection=corner?new T.Vector2(corner.x-base.x,corner.y-base.y):new T.Vector2();
   const wallDepth=axis==='z'&&object.userData.wallMesh?wallDepthDrag(object,bounds):null;
@@ -4946,7 +4992,7 @@ function updateSizeHandles(){
     showCutOutline(null);sizeOutline.visible=false;sizeControls.hidden=!visible;
     if(!visible)return;
     view.updateMatrixWorld();
-    const bounds=selectedStructureBounds(),corner=bounds.isEmpty()?null:resizeCorner(null,bounds);
+    const corner=visibleScaleCorner(saveAssetSelection(selected.structure));
     for(const {control,axis} of resizeHandles){
       control.hidden=!!axis||!corner||corner.x<0||corner.x>stage.clientWidth||corner.y<0||corner.y>stage.clientHeight;
       if(!control.hidden){control.style.left=corner.x+'px';control.style.top=corner.y+'px';}
@@ -4975,7 +5021,7 @@ function updateSizeHandles(){
     const wallDepth=depthHandles&&axis==='z'?depthHandles:null;
     const visibleSide=wallDepth&&sizeDrag?.wallDepthCrossed?-side:side;
     const pixel=wallDepth?(visibleSide<0?wallDepth.back:wallDepth.front)
-      :axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
+      :axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):visibleScaleCorner([object]);
     const {x,y,z}=pixel??{x:-1,y:-1,z:0};
     const overlaps=occupied.some(point=>Math.hypot(point.x-x,point.y-y)<18);
     control.hidden=sizeDrag?.control!==control&&(x<0||x>stage.clientWidth||y<0||y>stage.clientHeight||
