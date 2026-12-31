@@ -3343,6 +3343,8 @@ function wallCenterEnd(wall,side,height=0){
 }
 function enclosedWallFaces(walls){
   const tolerance=.09;
+  const sameLevel=(a,b)=>Math.abs(a.base-b.base)<=.2||
+    Math.min(a.height,b.height)-Math.max(a.base,b.base)>.12;
   const edges=walls.map(wall=>{
     const start=wallCenterEnd(wall,-1),end=wallCenterEnd(wall,1);
     const height=Math.max(wallCenterEnd(wall,-1,2.5).y,wallCenterEnd(wall,1,2.5).y);
@@ -3356,7 +3358,7 @@ function enclosedWallFaces(walls){
   }
   for(let i=0;i<edges.length;i++)for(let j=0;j<i;j++){
     const a=edges[i],b=edges[j];
-    if(Math.abs(a.base-b.base)>.2)continue;
+    if(!sameLevel(a,b))continue;
     addCut(a.a,b);addCut(a.b,b);addCut(b.a,a);addCut(b.b,a);
     const cross=a.d.cross(b.d);
     if(Math.abs(cross)<1e-8)continue;
@@ -3365,17 +3367,18 @@ function enclosedWallFaces(walls){
     if(along>0&&along<1&&across>0&&across<1){a.cuts.push(along);b.cuts.push(across);}
   }
   const nodes=[];
-  function nodeAt(point,base){
-    const found=nodes.find(node=>Math.abs(node.base-base)<=.2&&node.point.distanceToSquared(point)<=tolerance*tolerance);
+  function nodeAt(point,edge){
+    const found=nodes.find(node=>sameLevel(node,edge)&&node.point.distanceToSquared(point)<=tolerance*tolerance);
     if(found)return found;
-    const node={point,base,links:[]};nodes.push(node);return node;
+    const node={point,base:edge.base,height:edge.height,links:[]};nodes.push(node);return node;
   }
   for(const edge of edges){
-    const chain=edge.cuts.sort((a,b)=>a-b).map(t=>nodeAt(edge.a.clone().addScaledVector(edge.d,t),edge.base));
+    const chain=edge.cuts.sort((a,b)=>a-b).map(t=>nodeAt(edge.a.clone().addScaledVector(edge.d,t),edge));
     for(let i=1;i<chain.length;i++){
       const a=chain[i-1],b=chain[i];
       if(a===b||a.links.some(link=>link.to===b))continue;
-      const out={to:b,wall:edge.wall,height:edge.height},back={to:a,wall:edge.wall,height:edge.height};
+      const out={to:b,wall:edge.wall,height:edge.height,base:edge.base};
+      const back={to:a,wall:edge.wall,height:edge.height,base:edge.base};
       out.reverse=back;back.reverse=out;a.links.push(out);b.links.push(back);
     }
   }
@@ -3400,10 +3403,14 @@ function enclosedWallFaces(walls){
       if(points[i]!==points[following])continue;
       points.splice(Math.max(next,following),1);points.splice(Math.min(next,following),1);i=-1;
     }
-    if(points.length>=3)faces.push({points,area,
-      walls:new Set([...boundary].map(edge=>edge.wall)),
-      height:Math.max(...[...boundary].map(edge=>edge.height)),
-      base:node.base});
+    if(points.length>=3){
+      const edges=[...boundary];
+      const walls=new Map(edges.map(edge=>[edge.wall,edge]));
+      const bases=[...walls.values()].map(edge=>edge.base).sort((a,b)=>a-b);
+      faces.push({points,area,edges,walls:new Set(walls.keys()),
+        height:Math.max(...edges.map(edge=>edge.height)),
+        base:bases[Math.floor(bases.length/2)]});
+    }
   }
   return faces.sort((a,b)=>a.area-b.area);
 }
@@ -3419,8 +3426,8 @@ function roofContains(points,point){
 }
 let roofFacesCache={key:'',faces:[]};
 function enclosedRooms(){
-  objects.updateMatrixWorld(true);
   const walls=activeBuildWalls();
+  for(const wall of walls)wall.updateWorldMatrix(true,false);
   const key=walls.map(wall=>wallRoomId(wall)+':'+wall.matrixWorld.elements.join(',')).join('|');
   if(key!==roofFacesCache.key)roofFacesCache={key,faces:enclosedWallFaces(walls)};
   return roofFacesCache.faces;
@@ -4170,6 +4177,63 @@ const outlineCache=new WeakMap();
 const outlineMaterial=new T.LineBasicMaterial({color:0xa8b4c2,transparent:true,opacity:.42});
 const buildEdgeMaterial=new T.LineBasicMaterial({color:0x73736e,transparent:true,opacity:.22});
 const eraseEdgeMaterial=new T.LineBasicMaterial({color:0xff665d,depthTest:false});
+const interiorFloor=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({
+  color:0x45627b,side:T.DoubleSide,transparent:true,opacity:.16,depthWrite:false
+}));
+const interiorLines=new T.LineSegments(new T.BufferGeometry(),new T.LineBasicMaterial({
+  color:0xb6c9d9,transparent:true,opacity:.6,depthWrite:false
+}));
+for(const guide of [interiorFloor,interiorLines]){
+  guide.layers.set(1);guide.visible=false;scene.add(guide);
+}
+interiorFloor.renderOrder=5;
+interiorLines.renderOrder=8;
+let interiorRoomSource=null;
+function updateInteriorGuides(visible){
+  interiorFloor.visible=interiorLines.visible=visible;
+  if(!visible)return;
+  const rooms=enclosedRooms();
+  if(rooms===interiorRoomSource)return;
+  interiorRoomSource=rooms;
+  const triangles=[],lines=[];
+  for(const {points,edges,base} of rooms){
+    const count=points.length;
+    const sides=points.map((point,i)=>{
+      const next=points[(i+1)%count];
+      const edge=edges.find(edge=>edge.reverse.to.point===point&&edge.to.point===next);
+      const direction=next.clone().sub(point);
+      const normal=new T.Vector2(-direction.y,direction.x).normalize();
+      const thickness=edge?.wall.getWorldScale(v()).z??1;
+      return {normal,width:.075*thickness+.02,length:direction.length(),top:edge?.height??base};
+    });
+    const corners=points.map((point,i)=>{
+      const side=sides[i],previous=sides[(i+count-1)%count];
+      const {x,y}=side.normal,{x:px,y:py}=previous.normal;
+      const determinant=x*py-y*px;
+      const inset=Math.abs(determinant)>1e-5
+        ?new T.Vector2((side.width*py-y*previous.width)/determinant,(x*previous.width-side.width*px)/determinant)
+        :side.normal.clone().multiplyScalar(side.width);
+      const limit=Math.min(side.length,previous.length)*.25;
+      return point.clone().add(inset.clampLength(0,limit));
+    });
+    const ground=base+.068;
+    for(const index of T.ShapeUtils.triangulateShape([...corners],[]).flat()){
+      const {x,y}=corners[index];triangles.push(x,ground,y);
+    }
+    for(let i=0;i<count;i++){
+      const a=corners[i],b=corners[(i+1)%count],side=sides[i];
+      const top=side.top-.035,cornerTop=Math.min(top,sides[(i+count-1)%count].top-.035);
+      lines.push(a.x,ground+.005,a.y,b.x,ground+.005,b.y);
+      if(top>ground+.02)lines.push(a.x,top,a.y,b.x,top,b.y);
+      if(cornerTop>ground+.02)lines.push(a.x,ground,a.y,a.x,cornerTop,a.y);
+    }
+  }
+  for(const [guide,vertices] of [[interiorFloor,triangles],[interiorLines,lines]]){
+    guide.geometry.dispose();
+    guide.geometry=new T.BufferGeometry();
+    guide.geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+  }
+}
 function editorEdges(geometry,angle){
   const outline=geometry.userData.wallOutline;
   if(!outline)return new T.EdgesGeometry(geometry,angle);
@@ -4180,6 +4244,7 @@ function editorEdges(geometry,angle){
 function updateBuildEdges(){
   const visible=tab==='Workspace';
   buildGrid.visible=visible;grid.visible=!visible;
+  updateInteriorGuides(visible);
   const meshes=activeBuildWalls().map(wall=>wall.userData.wallMesh);
   for(const object of sceneAssets){
     const roof=object.userData.roofMesh;
@@ -4367,6 +4432,32 @@ function resizeFace(bounds,axis,side){
   point[axis]=bounds[side<0?'min':'max'][axis];
   return point;
 }
+function wallDepthDrag(object,bounds){
+  const center=bounds.getCenter(v()),world=object.localToWorld(center);
+  const step=v(0,0,1).applyQuaternion(object.quaternion);
+  if(object.parent)step.applyMatrix3(new T.Matrix3().setFromMatrix4(object.parent.matrixWorld));
+  const metersPerScale=step.length()*(bounds.max.z-bounds.min.z);
+  step.normalize();
+  const ahead=stageProjection(world.clone().addScaledVector(step,.5));
+  const behind=stageProjection(world.clone().addScaledVector(step,-.5));
+  const direction=new T.Vector2(ahead.x-behind.x,ahead.y-behind.y);
+  const pixelsPerMeter=direction.length();
+  if(pixelsPerMeter<2)direction.set(1,0);else direction.normalize();
+  return {direction,pixelsPerMeter:pixelsPerMeter<14?64:pixelsPerMeter,metersPerScale};
+}
+function wallDepthHandles(object,bounds){
+  const depth=wallDepthDrag(object,bounds);
+  const back=stageProjection(object.localToWorld(resizeFace(bounds,'z',-1)));
+  const front=stageProjection(object.localToWorld(resizeFace(bounds,'z',1)));
+  if(Math.hypot(front.x-back.x,front.y-back.y)>=42)return {depth,back,front};
+  const center=back.clone().lerp(front,.5);
+  const {x,y}=depth.direction;
+  const dx=x*21,dy=y*21;
+  const cx=T.MathUtils.clamp(center.x,10+Math.abs(dx),stage.clientWidth-10-Math.abs(dx));
+  const cy=T.MathUtils.clamp(center.y,10+Math.abs(dy),stage.clientHeight-10-Math.abs(dy));
+  if(center.x<0||center.x>stage.clientWidth||center.y<0||center.y>stage.clientHeight)return {depth,back,front};
+  return {depth,back:v(cx-dx,cy-dy,center.z),front:v(cx+dx,cy+dy,center.z)};
+}
 function beginSizeEdit(object,axis,side){
   const cut=openingCuts.get(object);
   const bounds=selectionBounds(object,cut);
@@ -4383,13 +4474,15 @@ function beginSizeEdit(object,axis,side){
   const corner=axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
   const base=stageProjection(object.localToWorld(anchorPoint.clone()));
   const projection=corner?new T.Vector2(corner.x-base.x,corner.y-base.y):new T.Vector2();
-  return {object,axis,anchorPoint,fixedDepth,projection,scale,cut,originalScale:object.scale.clone(),position:object.position.clone()};
+  const wallDepth=axis==='z'&&object.userData.wallMesh?wallDepthDrag(object,bounds):null;
+  return {object,axis,side,anchorPoint,fixedDepth,projection,scale,cut,wallDepth,originalScale:object.scale.clone(),position:object.position.clone()};
 }
-function applySizeEdit(edit,factor){
-  const {object,axis,anchorPoint,fixedDepth,scale,position,cut,originalScale}=edit;
+function applySizeEdit(edit,factor,depthDelta=0){
+  const {object,axis,anchorPoint,fixedDepth,scale,position,cut,originalScale,wallDepth}=edit;
   object.scale.copy(originalScale);
   if(axis){
-    object.scale[axis]=Math.max(.001,originalScale[axis]+scale[axis]*(factor-1));
+    const change=wallDepth?depthDelta/Math.max(1e-6,wallDepth.metersPerScale):scale[axis]*(factor-1);
+    object.scale[axis]=Math.max(.001,originalScale[axis]+change);
     if(cut&&axis==='z'){
       const wallDepth=.15*v(0,0,1).applyMatrix3(new T.Matrix3().setFromMatrix4(cut.wall.matrixWorld)).length();
       object.scale.z=T.MathUtils.clamp(scale.z*factor,.001,wallDepth/.3);
@@ -4433,7 +4526,10 @@ function addResizeHandle(axis,side,description){
     const delta=new T.Vector2(e.clientX-sizeDrag.x,e.clientY-sizeDrag.y);
     if(!sizeDrag.moved&&delta.lengthSq()<9)return;
     const length=sizeDrag.projection.lengthSq();
-    applySizeEdit(sizeDrag,1+(length>=16?delta.dot(sizeDrag.projection)/length:-delta.y/64));
+    if(sizeDrag.wallDepth){
+      const {direction,pixelsPerMeter}=sizeDrag.wallDepth;
+      applySizeEdit(sizeDrag,1,sizeDrag.side*delta.dot(direction)/pixelsPerMeter);
+    }else applySizeEdit(sizeDrag,1+(length>=16?delta.dot(sizeDrag.projection)/length:-delta.y/64));
     sizeDrag.moved=true;
   };
   control.onpointerup=()=>finishSizeDrag();
@@ -4442,7 +4538,8 @@ function addResizeHandle(axis,side,description){
   control.onkeydown=e=>{
     if(!['ArrowUp','ArrowRight','ArrowDown','ArrowLeft'].includes(e.key)||!selected?.object)return;
     e.preventDefault();
-    applySizeEdit(beginSizeEdit(selected.object,axis,side),e.key==='ArrowUp'||e.key==='ArrowRight'?1.05:.95);
+    const sign=e.key==='ArrowUp'||e.key==='ArrowRight'?1:-1;
+    applySizeEdit(beginSizeEdit(selected.object,axis,side),1+.05*sign,.05*sign);
     renderUI();
   };
 }
@@ -4469,19 +4566,23 @@ function updateSizeHandles(){
   sizeOutline.matrixWorldNeedsUpdate=true;
   if(sizeControls.hidden)return;
   const fixedDepth=isDoorOrWindow(object.userData.buildType);
-  const occupied=[];
+  const depthHandles=object.userData.wallMesh?wallDepthHandles(object,bounds):null;
+  const occupied=depthHandles?[depthHandles.back,depthHandles.front]:[];
   for(const {control,axis,side} of resizeHandles){
-    const pixel=axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
+    const wallDepth=depthHandles&&axis==='z'?depthHandles:null;
+    const pixel=wallDepth?(side<0?wallDepth.back:wallDepth.front)
+      :axis?stageProjection(object.localToWorld(resizeFace(bounds,axis,side))):resizeCorner(object,bounds);
     const {x,y,z}=pixel??{x:-1,y:-1,z:0};
     const overlaps=occupied.some(point=>Math.hypot(point.x-x,point.y-y)<18);
     control.hidden=sizeDrag?.control!==control&&(x<0||x>stage.clientWidth||y<0||y>stage.clientHeight||
-      z< -1||z>1||fixedDepth&&axis==='z'||cut&&axis==='z'&&side===(object.userData.cutSide??1)||overlaps);
+      z< -1||z>1||fixedDepth&&axis==='z'||cut&&axis==='z'&&side===(object.userData.cutSide??1)||!wallDepth&&overlaps);
     if(control.hidden)continue;
     occupied.push(pixel);
     control.style.left=x+'px';control.style.top=y+'px';
     if(axis){
-      const base=stageProjection(object.localToWorld(resizeFace(bounds,axis,-side)));
-      const dx=x-base.x,dy=y-base.y;
+      const base=wallDepth?null:stageProjection(object.localToWorld(resizeFace(bounds,axis,-side)));
+      const dx=wallDepth?wallDepth.depth.direction.x*side:x-base.x;
+      const dy=wallDepth?wallDepth.depth.direction.y*side:y-base.y;
       control.style.setProperty('--direction',Math.atan2(dy,dx)+'rad');
       control.style.cursor=Math.abs(dx)>2*Math.abs(dy)?'ew-resize':Math.abs(dy)>2*Math.abs(dx)?'ns-resize':dx*dy<0?'nesw-resize':'nwse-resize';
     }
