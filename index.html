@@ -305,12 +305,13 @@ header{flex:none}
 #import-reference-dialog h2,#import-reference-dialog p{margin:0}
 #import-reference-dialog #reference-import-status:empty{display:none}
 #import-reference-dialog .reference-import-source{display:grid;grid-template-columns:minmax(0,1fr);gap:.4rem}
-#import-reference-dialog .reference-import-source input{justify-self:start}
+#import-reference-dialog .reference-import-source input[type=file]{justify-self:start}
+#import-reference-dialog #reference-generation-step{padding:0;border:0;margin:0;min-width:0}
+#import-reference-dialog #reference-import-name{width:100%}
 #import-reference-dialog #reference-import-brief{min-height:7rem}
 #import-reference-dialog .import-entry{display:flex;align-items:end;gap:.5rem;margin-bottom:.45rem}
 #import-reference-dialog .import-entry label{display:grid;grid-template-columns:minmax(0,1fr);flex:1;min-width:0;gap:.3rem;margin:0}
 #import-reference-dialog .import-entry input{width:100%}
-#import-reference-dialog .import-review-actions{justify-content:space-between}
 #import-reference-dialog .import-review-help{color:var(--muted,#a3acb6)}
 #import-reference-dialog .import-generation{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.65rem;padding:.7rem .75rem;border:1px solid var(--line);border-radius:6px}
 #import-reference-dialog .import-generation p{color:var(--muted,#a3acb6)}
@@ -331,19 +332,22 @@ header{flex:none}
 <dialog id="import-reference-dialog" aria-labelledby="import-reference-title">
   <form id="import-reference-form">
     <div class="row"><h2 id="import-reference-title">Import Reference</h2><button type="button" id="close-reference-import">Cancel</button></div>
-    <label class="reference-import-source">Photo or walkthrough video <input id="reference-import-file" type="file" accept="image/*,video/*"></label>
-    <label class="reference-import-source">Description (optional) <textarea id="reference-import-brief" maxlength="3000" placeholder="What should the 3D scene include?"></textarea></label>
-    <div id="reference-import-frames" class="import-contact"></div>
-    <div class="import-generation">
-      <button type="button" id="reference-analyze" class="primary"><span id="reference-analyze-label">Generate 3D layout</span><span class="import-generation-cost">· 1 credit</span></button>
-      <p>Credit preview. No charges in this version.</p>
-    </div>
     <output id="reference-import-status" role="status"></output>
-    <fieldset id="reference-import-review">
-      <legend>Name and review assets</legend>
+    <fieldset id="reference-generation-step" aria-label="Reference details">
+      <label class="reference-import-source">Asset name <input id="reference-import-name" type="text" maxlength="80" placeholder="Enter an asset name" required></label>
+      <label class="reference-import-source">Photo or walkthrough video <input id="reference-import-file" type="file" accept="image/*,video/*"></label>
+      <label class="reference-import-source">Description (optional) <textarea id="reference-import-brief" maxlength="3000" placeholder="What should the 3D scene include?"></textarea></label>
+      <div id="reference-import-frames" class="import-contact"></div>
+      <div class="import-generation">
+        <button type="submit" class="primary"><span id="reference-analyze-label">Generate 3D layout</span> <span class="import-generation-cost">· 1 credit</span></button>
+        <p>Credit preview. No charges in this version.</p>
+      </div>
+    </fieldset>
+    <fieldset id="reference-import-review" hidden disabled>
+      <legend>Review generated assets</legend>
       <div id="reference-import-rows"></div>
       <p class="import-review-help">Your upload stays attached to the asset. You can move and resize the 3D stand-in in Workspace.</p>
-      <div class="row import-review-actions"><button type="button" id="reference-manual">+ Add another asset</button><button type="submit" id="reference-add-to-workspace">Add without AI</button></div>
+      <div class="row"><button type="submit" class="primary">Add to Workspace</button></div>
     </fieldset>
   </form>
 </dialog>
@@ -3500,12 +3504,11 @@ function openReferenceImport(){
   if(importDialog.open)return;
   const form=$('import-reference-form');
   form.reset();
-  referenceImport={projectId:currentProject().id,frames:[],rows:[blankReferenceAsset(0)],file:null,job:new AbortController()};
+  referenceImport={projectId:currentProject().id,frames:[],rows:[],file:null,job:new AbortController()};
   $('reference-import-frames').replaceChildren();
   $('reference-analyze-label').textContent='Generate 3D layout';
-  $('reference-add-to-workspace').textContent='Add without AI';
   importStatus.textContent='';
-  refreshImportRows();
+  updateImportStep();
   importDialog.showModal();
 }
 $('close-reference-import').onclick=()=>importDialog.close();
@@ -3515,11 +3518,11 @@ importDialog.addEventListener('close',()=>{
 });
 importDialog.addEventListener('cancel',event=>{if(referenceImport?.saving)event.preventDefault();});
 
-function setImportBusy(busy){
-  for(const id of ['reference-import-file','reference-import-brief','reference-analyze']){
-    $(id).disabled=busy;
-  }
-  $('reference-import-review').disabled=busy;
+function updateImportStep(busy=false){
+  const reviewing=referenceImport.rows.length>0;
+  const generation=$('reference-generation-step'),review=$('reference-import-review');
+  generation.hidden=reviewing;generation.disabled=reviewing||busy;
+  review.hidden=!reviewing;review.disabled=!reviewing||busy;
 }
 function referenceCanvas(source,sx,sy,sw,sh,maxWidth){
   const canvas=document.createElement('canvas'),scale=Math.min(1,maxWidth/Math.max(sw,sh));
@@ -3580,7 +3583,7 @@ importFile.onchange=async()=>{
   $('reference-import-frames').replaceChildren();
   const file=importFile.files[0];
   if(!file)return;
-  setImportBusy(true);importStatus.textContent='Reading reference…';
+  updateImportStep(true);importStatus.textContent='Reading reference…';
   try{
     const frames=await sourceFrames(file,draft.job.signal);
     if(draft!==referenceImport||draft.job.signal.aborted)return;
@@ -3593,7 +3596,7 @@ importFile.onchange=async()=>{
     }
     importStatus.textContent=frames.length===1?'Reference ready.':frames.length+' frames sampled.';
   }catch(error){if(!draft.job.signal.aborted)importStatus.textContent=error.message;}
-  finally{if(draft===referenceImport)setImportBusy(false);}
+  finally{if(draft===referenceImport)updateImportStep(false);}
 };
 function frameCaption(index,frame){
   return 'Frame '+(index+1)+(frame.time===null?'':' · '+frame.time.toFixed(2)+' s');
@@ -3625,18 +3628,23 @@ function normalizeReferenceLayout(payload,frameCount){
     };
   });
 }
-function applyReferenceLayout(payload){
-  referenceImport.rows=normalizeReferenceLayout(payload,referenceImport.frames.length);
-  $('reference-add-to-workspace').textContent='Add to Workspace';
+function applyReferenceLayout(payload,name){
+  const rows=normalizeReferenceLayout(payload,referenceImport.frames.length);
+  const primary=rows.find(row=>row.type==='Location')??rows[0];
+  primary.name=name;
+  referenceImport.rows=rows;
+  updateImportStep();
   refreshImportRows();
   importStatus.textContent='Review the suggested names, then add the assets to Workspace.';
   $('reference-import-rows').querySelector('input')?.focus();
 }
-$('reference-analyze').onclick=async()=>{
+async function generateReferenceLayout(){
   const draft=referenceImport,brief=importBrief.value.trim();
   if(!draft)return;
+  const name=$('reference-import-name').value.trim();
+  if(!name){importStatus.textContent='Enter an asset name.';return;}
   if(!draft.frames.length&&!brief){importStatus.textContent='Add a photo, walkthrough, or description first.';return;}
-  setImportBusy(true);
+  updateImportStep(true);
   $('reference-analyze-label').textContent='Generating layout…';
   importStatus.textContent='Analyzing the reference…';
   try{
@@ -3650,7 +3658,7 @@ $('reference-analyze').onclick=async()=>{
       throw new Error('AI layout generation is unavailable in this preview. No credits were used.');
     }
     if(!response.ok)throw new Error('Could not generate a layout. No credits were used.');
-    if(draft===referenceImport)applyReferenceLayout(result);
+    if(draft===referenceImport)applyReferenceLayout(result,name);
   }catch(error){
     if(draft===referenceImport&&!draft.job.signal.aborted){
       importStatus.textContent=error.message;
@@ -3658,45 +3666,26 @@ $('reference-analyze').onclick=async()=>{
   }finally{
     if(draft===referenceImport){
       $('reference-analyze-label').textContent='Generate 3D layout';
-      setImportBusy(false);
+      updateImportStep(false);
     }
   }
-};
-function blankReferenceAsset(index){
-  return {name:'',type:'Object',shape:'box',size:[1,1,1],position:[index*1.5,0],
-    yaw:0,color:null,note:'',frames:[],manual:true};
 }
-$('reference-manual').onclick=()=>{
-  const {rows}=referenceImport;
-  if(rows.length>=draftLimit){importStatus.textContent='A layout can contain up to '+draftLimit+' assets.';return;}
-  rows.push(blankReferenceAsset(rows.length));
-  refreshImportRows();
-  $('reference-import-rows').lastElementChild.querySelector('input').focus();
-};
 function refreshImportRows(){
   const {rows}=referenceImport;
   const container=$('reference-import-rows');
   container.replaceChildren(...rows.map((row,index)=>{
     const entry=document.createElement('div');entry.className='import-entry';
-    const name=document.createElement('input');name.required=true;name.maxLength=80;name.value=row.name;
+    const name=document.createElement('input');name.type='text';name.required=true;name.maxLength=80;name.value=row.name;
     name.placeholder='Enter an asset name';
     const label=heading(rows.length===1?'Asset name':'Asset '+(index+1)+' name','label');
     label.append(name);entry.append(label);
     name.oninput=()=>{row.name=name.value;};
-    if(rows.length>1){
-      const remove=button('×',()=>{rows.splice(index,1);refreshImportRows();container.querySelector('input').focus();});
-      remove.type='button';remove.setAttribute('aria-label','Remove asset '+(index+1));entry.append(remove);
-    }
     return entry;
   }));
 }
 function reviewReferenceRows(draft){
   const used=new Set();
   const existing=assetLibrary().structures??[];
-  const description=importBrief.value.trim(), frameCount=draft.frames.length;
-  const frameIndexes=[...new Set([0,Math.floor(frameCount/2),frameCount-1])].filter(index=>index>=0&&index<frameCount);
-  const sourceViews=frameIndexes.map(index=>({frame:index+1,box:[0,0,1,1],
-    label:draft.frames[index].time===null?'Reference photo':'Source view'}));
   return draft.rows.map(row=>{
     const name=row.name.trim(),folded=name.toLowerCase();
     if(!name)throw new Error('Name every asset before building the layout.');
@@ -3704,7 +3693,7 @@ function reviewReferenceRows(draft){
       throw new Error('“'+name+'” is already in use. Give it a distinct name.');
     }
     used.add(folded);
-    return {...row,name,frames:row.manual?sourceViews:row.frames,note:row.manual?description:row.note};
+    return {...row,name};
   });
 }
 function makeImportedMember(row){
@@ -3761,7 +3750,8 @@ function importedSnapshot(members,type){
 $('import-reference-form').onsubmit=async event=>{
   event.preventDefault();
   const draft=referenceImport,project=currentProject();
-  if(!draft?.rows.length||draft.projectId!==project.id||draft.saving)return;
+  if(!draft||draft.projectId!==project.id||draft.saving)return;
+  if(!draft.rows.length){await generateReferenceLayout();return;}
   try{
     const rows=reviewReferenceRows(draft);
     if(rows.filter(row=>row.type==='Location').length>1)throw new Error('Build one location per import.');
@@ -3770,7 +3760,7 @@ $('import-reference-form').onsubmit=async event=>{
     const batch=T.MathUtils.generateUUID(),mediaKeys=[],members=[];
     let folder=library.folders.find(item=>assetNameOrder.compare(item.name,'Imported references')===0)?.id;
     if(!folder){folder=T.MathUtils.generateUUID();library.folders.push({id:folder,name:'Imported references'});}
-    draft.saving=true;setImportBusy(true);$('close-reference-import').disabled=true;
+    draft.saving=true;updateImportStep(true);$('close-reference-import').disabled=true;
     importStatus.textContent='Building layout…';
     let stored=false;
     try{
@@ -3813,7 +3803,7 @@ $('import-reference-form').onsubmit=async event=>{
       }
       throw error;
     }finally{
-      draft.saving=false;setImportBusy(false);$('close-reference-import').disabled=false;
+      draft.saving=false;updateImportStep(false);$('close-reference-import').disabled=false;
     }
   }catch(error){importStatus.textContent=error.message;}
 };
