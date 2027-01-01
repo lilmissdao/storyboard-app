@@ -305,12 +305,17 @@ header{flex:none}
 #import-reference-dialog h2,#import-reference-dialog p{margin:0}
 #import-reference-dialog #reference-import-status:empty{display:none}
 #import-reference-dialog #reference-ai-settings[hidden]{display:none}
-#import-reference-dialog .reference-import-source{display:grid;gap:.4rem}
+#import-reference-dialog .reference-import-source{display:grid;grid-template-columns:minmax(0,1fr);gap:.4rem}
 #import-reference-dialog .reference-import-source input{justify-self:start}
-#import-reference-dialog :is(.import-heading,.import-entry){display:grid;grid-template-columns:minmax(130px,1fr) 98px minmax(90px,1fr) minmax(120px,1fr) auto;align-items:center;gap:.45rem}
+#import-reference-dialog #reference-import-brief{min-height:7rem}
+#import-reference-dialog .import-entry{display:flex;align-items:end;gap:.5rem;margin-bottom:.45rem}
+#import-reference-dialog .import-entry label{display:grid;grid-template-columns:minmax(0,1fr);flex:1;min-width:0;gap:.3rem;margin:0}
+#import-reference-dialog .import-entry input{width:100%}
+#import-reference-dialog .import-review-actions{justify-content:space-between}
+#import-reference-dialog .import-review-help{color:var(--muted,#a3acb6)}
+#import-reference-dialog #reference-chatgpt ol{padding-left:1.4rem}
+#import-reference-dialog #reference-chatgpt li+li{margin-top:.55rem}
 #import-reference-dialog :is(input,select){min-width:0;max-width:100%}
-#import-reference-dialog .import-entry>input{width:100%}
-#import-reference-dialog .import-heading{font-size:.85rem;color:var(--muted,#a3acb6)}
 #import-reference-dialog .import-contact{display:flex;gap:.4rem;flex-wrap:wrap}
 #import-reference-dialog figure,.reference-plates figure{margin:0}
 #import-reference-dialog figure img{display:block;width:99px;aspect-ratio:16/9;object-fit:contain;background:#111827;border-radius:4px}
@@ -318,10 +323,6 @@ header{flex:none}
 .reference-plates{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:.5rem;margin:.55rem 0}
 .reference-plates img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#111827;border-radius:4px}
 .asset-reference-meta{margin:.55rem 0;color:var(--muted,#a3acb6)}
-@media(max-width:600px){
-  #import-reference-dialog :is(.import-heading,.import-entry){grid-template-columns:minmax(110px,1fr) 84px 76px 84px auto;font-size:.8rem}
-  #import-reference-dialog .import-entry>input{padding:.3rem}
-}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.179.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.179.1/examples/jsm/"}}</script></head>
 <body><header><strong><span class="brand-icon" aria-hidden="true">▱</span>Storyboard APP</strong><div class="project-current"><span>Project</span><strong id="project-title">Bus Stop</strong></div>
@@ -332,24 +333,27 @@ header{flex:none}
     <label class="reference-import-source">Photo or walkthrough video <input id="reference-import-file" type="file" accept="image/*,video/*"></label>
     <label class="reference-import-source">Description (optional) <textarea id="reference-import-brief" maxlength="3000" placeholder="What should the 3D scene include?"></textarea></label>
     <div id="reference-import-frames" class="import-contact"></div>
-    <div class="row"><button type="button" id="reference-analyze" hidden>Analyze reference</button><button type="button" id="reference-manual">Add asset manually</button></div>
-    <label id="reference-ai-settings" hidden>Project analysis access code <input id="reference-access-code" type="password" autocomplete="off"></label>
-    <details id="reference-chatgpt">
-      <summary>Analyze with ChatGPT</summary>
-      <p>Copy the instructions into ChatGPT. If you uploaded a photo or video, attach the frame sheet too.</p>
-      <div class="row"><button type="button" id="reference-copy-instructions">Copy instructions</button><button type="button" id="reference-download-frames" hidden>Download frame sheet</button><a href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a></div>
-      <label class="reference-import-source">Paste the layout from ChatGPT <textarea id="reference-layout-response" spellcheck="false"></textarea></label>
-      <button type="button" id="reference-read-layout">Load layout</button>
-    </details>
-    <fieldset id="reference-import-review" hidden>
+    <fieldset id="reference-import-review">
       <legend>Name and review assets</legend>
-      <label>Asset folder <select id="reference-import-folder"></select></label>
-      <div class="import-heading" aria-hidden="true"><span>Name</span><span>Type</span><span>Width, height, depth (m)</span><span>Position X, Z (m)</span></div>
       <div id="reference-import-rows"></div>
-      <label><input id="reference-review-confirm" type="checkbox"> I’ve reviewed the names and asset types</label>
-      <button type="submit" class="primary">Build layout</button>
+      <p class="import-review-help">Your upload stays attached to the asset. You can move and resize the 3D stand-in in Workspace.</p>
+      <div class="row import-review-actions"><button type="button" id="reference-manual">+ Add another asset</button><button type="submit" class="primary">Add to Workspace</button></div>
     </fieldset>
     <output id="reference-import-status" role="status"></output>
+    <button type="button" id="reference-analyze" hidden>Analyze reference</button>
+    <label id="reference-ai-settings" hidden>Project analysis access code <input id="reference-access-code" type="password" autocomplete="off"></label>
+    <details id="reference-chatgpt">
+      <summary>Use ChatGPT to suggest a 3D layout</summary>
+      <ol>
+        <li><a href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a> and paste the copied request into a new chat. Attach your original photo, or attach the preview images if you’re using a video.
+          <div class="row"><button type="button" id="reference-copy-instructions">Copy request for ChatGPT</button><button type="button" id="reference-download-frames" hidden>Download video preview images</button></div>
+        </li>
+        <li>Copy ChatGPT’s full reply into the box below. It contains the suggested objects and where to place them.
+          <label class="reference-import-source">ChatGPT reply <textarea id="reference-layout-response" spellcheck="false"></textarea></label>
+          <button type="button" id="reference-read-layout">Preview suggested assets</button>
+        </li>
+      </ol>
+    </details>
   </form>
 </dialog>
 <dialog id="projects-dialog" aria-labelledby="projects-title">
@@ -3507,9 +3511,7 @@ function openReferenceImport(){
   if(importDialog.open)return;
   const form=$('import-reference-form');
   form.reset();
-  referenceImport={projectId:currentProject().id,frames:[],rows:[],file:null,urls:[],job:new AbortController()};
-  $('reference-import-folder').replaceChildren(new Option('Imported references',''),
-    ...assetLibrary().folders.map(folder=>new Option(folder.name,folder.id)));
+  referenceImport={projectId:currentProject().id,frames:[],rows:[blankReferenceAsset(0)],file:null,job:new AbortController()};
   $('reference-chatgpt').open=false;
   $('reference-ai-settings').hidden=true;
   const analyze=$('reference-analyze');
@@ -3528,7 +3530,6 @@ function openReferenceImport(){
 $('close-reference-import').onclick=()=>importDialog.close();
 importDialog.addEventListener('close',()=>{
   referenceImport?.job.abort();
-  referenceImport?.urls.forEach(url=>URL.revokeObjectURL(url));
   referenceImport=null;
 });
 importDialog.addEventListener('cancel',event=>{if(referenceImport?.saving)event.preventDefault();});
@@ -3593,9 +3594,8 @@ async function sourceFrames(file,signal){
 importFile.onchange=async()=>{
   const draft=referenceImport;
   if(!draft)return;
-  draft.file=null;draft.frames=[];draft.urls.forEach(url=>URL.revokeObjectURL(url));draft.urls=[];
+  draft.file=null;draft.frames=[];
   draft.rows.forEach(row=>{row.frames=[];});
-  refreshImportRows();
   $('reference-import-frames').replaceChildren();
   $('reference-download-frames').hidden=true;
   const file=importFile.files[0];
@@ -3607,10 +3607,11 @@ importFile.onchange=async()=>{
     draft.file=file;draft.frames=frames;
     for(const [index,frame] of frames.entries()){
       const figure=document.createElement('figure'),image=new Image();
-      image.alt='Source frame '+(index+1);image.src=frame.canvas.toDataURL('image/jpeg',.7);
-      figure.append(image,heading(frameCaption(index,frame),'figcaption'));$('reference-import-frames').append(figure);
+      const caption=frame.time===null?'Reference photo':frameCaption(index,frame);
+      image.alt=caption;image.src=frame.canvas.toDataURL('image/jpeg',.7);
+      figure.append(image,heading(caption,'figcaption'));$('reference-import-frames').append(figure);
     }
-    $('reference-download-frames').hidden=false;
+    $('reference-download-frames').hidden=!file.type.startsWith('video/');
     importStatus.textContent=frames.length===1?'Reference ready.':frames.length+' frames sampled.';
   }catch(error){if(!draft.job.signal.aborted)importStatus.textContent=error.message;}
   finally{if(draft===referenceImport)setImportBusy(false);}
@@ -3637,8 +3638,9 @@ function downloadReferenceFile(blob,name){
 }
 $('reference-copy-instructions').onclick=async()=>{
   try{
-    await navigator.clipboard.writeText(referenceInstructions+'\n\nDescription: '+importBrief.value.trim());
-    importStatus.textContent='Instructions copied.';
+    const source=referenceImport.file?.type.startsWith('image/')?'Treat the attached photo as Frame 1.':'';
+    await navigator.clipboard.writeText(referenceInstructions+'\n\n'+source+'\nDescription: '+importBrief.value.trim());
+    importStatus.textContent='Request copied. Paste it into ChatGPT.';
   }catch{importStatus.textContent='Clipboard access unavailable in this browser.';}
 };
 $('reference-download-frames').onclick=async()=>{
@@ -3673,13 +3675,14 @@ function normalizeReferenceLayout(payload,frameCount){
 }
 function applyReferenceLayout(payload){
   referenceImport.rows=normalizeReferenceLayout(payload,referenceImport.frames.length);
+  $('reference-chatgpt').open=false;
   refreshImportRows();
-  importStatus.textContent='Confirm the names and types, then build the layout.';
+  importStatus.textContent='Review the suggested names, then add the assets to Workspace.';
   $('reference-import-rows').querySelector('input')?.focus();
 }
 $('reference-read-layout').onclick=()=>{
   try{applyReferenceLayout(readLayoutText($('reference-layout-response').value));}
-  catch(error){importStatus.textContent=error instanceof SyntaxError?'Paste the complete JSON layout response.':error.message;}
+  catch(error){importStatus.textContent=error instanceof SyntaxError?'Paste the full ChatGPT reply for the copied request.':error.message;}
 };
 $('reference-analyze').onclick=async()=>{
   const draft=referenceImport,brief=importBrief.value.trim();
@@ -3707,42 +3710,41 @@ $('reference-analyze').onclick=async()=>{
     }
   }finally{if(draft===referenceImport)setImportBusy(false);}
 };
+function blankReferenceAsset(index){
+  return {name:'',type:'Object',shape:'box',size:[1,1,1],position:[index*1.5,0],
+    yaw:0,color:null,note:'',frames:[],manual:true};
+}
 $('reference-manual').onclick=()=>{
-  const {rows,frames}=referenceImport;
+  const {rows}=referenceImport;
   if(rows.length>=draftLimit){importStatus.textContent='A layout can contain up to '+draftLimit+' assets.';return;}
-  rows.push({name:'',type:'Object',shape:'box',size:[1,1,1],position:[rows.length*1.5,0],
-    yaw:0,color:null,note:'',frames:frames.length?[{frame:1,box:[0,0,1,1],label:'Source view'}]:[]});
+  rows.push(blankReferenceAsset(rows.length));
   refreshImportRows();
   $('reference-import-rows').lastElementChild.querySelector('input').focus();
 };
 function refreshImportRows(){
   const {rows}=referenceImport;
-  $('reference-import-review').hidden=!rows.length;
-  $('reference-review-confirm').checked=false;
   const container=$('reference-import-rows');
   container.replaceChildren(...rows.map((row,index)=>{
     const entry=document.createElement('div');entry.className='import-entry';
     const name=document.createElement('input');name.required=true;name.maxLength=80;name.value=row.name;
-    name.setAttribute('aria-label','Asset '+(index+1)+' name');
-    const type=document.createElement('select');type.setAttribute('aria-label','Asset '+(index+1)+' type');
-    type.append(...referenceTypes.map(category=>new Option(category,category)));type.value=row.type;
-    const size=document.createElement('input'),position=document.createElement('input');
-    size.setAttribute('aria-label','Asset '+(index+1)+' dimensions in meters');
-    position.setAttribute('aria-label','Asset '+(index+1)+' X and Z position in meters');
-    size.value=row.size.join(', ');position.value=row.position.join(', ');
-    const updateType=()=>{row.type=type.value;size.disabled=position.disabled=row.type==='Location';};
-    updateType();type.onchange=updateType;
+    name.placeholder='Enter an asset name';
+    const label=heading(rows.length===1?'Asset name':'Asset '+(index+1)+' name','label');
+    label.append(name);entry.append(label);
     name.oninput=()=>{row.name=name.value;};
-    size.oninput=()=>{row.sizeText=size.value;};position.oninput=()=>{row.positionText=position.value;};
-    size.value=row.sizeText??size.value;position.value=row.positionText??position.value;
-    const remove=button('×',()=>{rows.splice(index,1);refreshImportRows();});
-    remove.type='button';remove.setAttribute('aria-label','Remove asset '+(index+1));
-    entry.append(name,type,size,position,remove);return entry;
+    if(rows.length>1){
+      const remove=button('×',()=>{rows.splice(index,1);refreshImportRows();container.querySelector('input').focus();});
+      remove.type='button';remove.setAttribute('aria-label','Remove asset '+(index+1));entry.append(remove);
+    }
+    return entry;
   }));
 }
 function reviewReferenceRows(draft){
   const used=new Set();
   const existing=assetLibrary().structures??[];
+  const description=importBrief.value.trim(), frameCount=draft.frames.length;
+  const frameIndexes=[...new Set([0,Math.floor(frameCount/2),frameCount-1])].filter(index=>index>=0&&index<frameCount);
+  const sourceViews=frameIndexes.map(index=>({frame:index+1,box:[0,0,1,1],
+    label:draft.frames[index].time===null?'Reference photo':'Source view'}));
   return draft.rows.map(row=>{
     const name=row.name.trim(),folded=name.toLowerCase();
     if(!name)throw new Error('Name every asset before building the layout.');
@@ -3750,16 +3752,7 @@ function reviewReferenceRows(draft){
       throw new Error('“'+name+'” is already in use. Give it a distinct name.');
     }
     used.add(folded);
-    function meters(text,value,min,max){
-      if(text===undefined)return value;
-      const parts=text.split(',').map(part=>part.trim());
-      if(parts.length!==value.length||parts.some(part=>!part||!Number.isFinite(Number(part))||Number(part)<min||Number(part)>max)){
-        throw new Error('Check the measurements for “'+name+'”. Use comma-separated values in meters.');
-      }
-      return parts.map(Number);
-    }
-    return {...row,name,size:row.type==='Location'?row.size:meters(row.sizeText,row.size,.03,80),
-      position:row.type==='Location'?row.position:meters(row.positionText,row.position,-80,80)};
+    return {...row,name,frames:row.manual?sourceViews:row.frames,note:row.manual?description:row.note};
   });
 }
 function makeImportedMember(row){
@@ -3821,15 +3814,10 @@ $('import-reference-form').onsubmit=async event=>{
     const rows=reviewReferenceRows(draft);
     if(rows.filter(row=>row.type==='Location').length>1)throw new Error('Build one location per import.');
     if(!rows.some(row=>row.type!=='Location'))throw new Error('Add a building, surface, object, or person to place in the location.');
-    if(!$('reference-review-confirm').checked)throw new Error('Confirm the names and asset types before building.');
     const library=structuredClone(assetLibrary()),records=library.structures??=[];
     const batch=T.MathUtils.generateUUID(),mediaKeys=[],members=[];
-    const folderSelect=$('reference-import-folder');
-    let folder=folderSelect.value;
-    if(!folder){
-      folder=library.folders.find(item=>assetNameOrder.compare(item.name,'Imported references')===0)?.id??T.MathUtils.generateUUID();
-      if(!library.folders.some(item=>item.id===folder))library.folders.push({id:folder,name:'Imported references'});
-    }
+    let folder=library.folders.find(item=>assetNameOrder.compare(item.name,'Imported references')===0)?.id;
+    if(!folder){folder=T.MathUtils.generateUUID();library.folders.push({id:folder,name:'Imported references'});}
     draft.saving=true;setImportBusy(true);$('close-reference-import').disabled=true;
     importStatus.textContent='Building layout…';
     let stored=false;
