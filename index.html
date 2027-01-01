@@ -317,6 +317,8 @@ header{flex:none}
 #import-reference-dialog .import-generation p{color:var(--muted,#a3acb6)}
 #import-reference-dialog .import-generation button{white-space:nowrap}
 #import-reference-dialog .import-generation-cost{font-size:.87em;opacity:.8;margin-left:.45em}
+#import-reference-dialog #reference-sample-result{display:block;width:min(100%,480px);border-radius:6px;margin:.45rem 0}
+#import-reference-dialog #reference-sample-result[hidden]{display:none}
 #import-reference-dialog :is(input,select){min-width:0;max-width:100%}
 #import-reference-dialog .import-contact{display:flex;gap:.4rem;flex-wrap:wrap}
 #import-reference-dialog figure,.reference-plates figure{margin:0}
@@ -339,12 +341,16 @@ header{flex:none}
       <label class="reference-import-source">Description (optional) <textarea id="reference-import-brief" maxlength="3000" placeholder="What should the 3D scene include?"></textarea></label>
       <div id="reference-import-frames" class="import-contact"></div>
       <div class="import-generation">
-        <button type="submit" class="primary"><span id="reference-analyze-label">Generate 3D layout</span> <span class="import-generation-cost">· 1 credit</span></button>
-        <p>Credit preview. No charges in this version.</p>
+        <div class="row">
+          <button type="submit" class="primary"><span id="reference-analyze-label">Generate 3D layout</span> <span id="reference-generate-cost" class="import-generation-cost">· 1 credit</span></button>
+          <button type="button" id="reference-try-sample">Try sample car</button>
+        </div>
+        <p id="reference-generation-note">Credit preview. No charges in this version.</p>
       </div>
     </fieldset>
     <fieldset id="reference-import-review" hidden disabled>
       <legend>Review generated assets</legend>
+      <img id="reference-sample-result" alt="Preview of the yellow sports car blockout" hidden>
       <div id="reference-import-rows"></div>
       <p class="import-review-help">Your upload stays attached to the asset. You can move and resize the 3D stand-in in Workspace.</p>
       <div class="row"><button type="submit" class="primary">Add to Workspace</button></div>
@@ -994,6 +1000,38 @@ const buildItems={
     for(const x of [-.228,.228])box(g,'Arm',[.1,.56,.12],[x,1.14,0],0x727e92);
     for(const x of [-.09,.09])box(g,'Leg',[.15,.87,.16],[x,.435,0],0x555e6e);
   },
+  'Reference sports car':g=>{
+    const paint=0xe6a826, glass=0x263c52, trim=0x212631;
+    function profile(name,points,width,color){
+      const outline=new T.Shape();
+      points.forEach(([x,y],index)=>index===0?outline.moveTo(x,y):outline.lineTo(x,y));
+      outline.closePath();
+      const mesh=new T.Mesh(new T.ExtrudeGeometry(outline,{
+        depth:width,bevelEnabled:true,bevelThickness:.045,bevelSize:.045,bevelSegments:1
+      }),makeMaterial(color));
+      mesh.name=name;mesh.position.z=-width/2;mesh.castShadow=mesh.receiveShadow=true;g.add(mesh);
+    }
+    profile('Body',[[-2.08,.29],[2.07,.29],[2.17,.47],[1.91,.62],[.72,.85],
+      [-1.13,.87],[-1.99,.74],[-2.14,.57]],1.7,paint);
+    profile('Cabin',[[-1.17,.81],[1,.81],[.35,1.24],[-.48,1.26],[-.94,1.08]],1.35,glass);
+    box(g,'Roof',[.83,.06,1.28],[-.07,1.28,0],paint);
+    box(g,'Front splitter',[.3,.07,1.82],[2.01,.29,0],trim);
+    box(g,'Rear diffuser',[.28,.12,1.78],[-2.02,.31,0],trim);
+    for(const z of [-.57,.57]){
+      box(g,'Headlight',[.13,.065,.38],[2.01,.58,z],0xfff2ba);
+      box(g,'Tail light',[.12,.063,.35],[-2.09,.65,z],0xd93943);
+    }
+    for(const x of [-1.38,1.39])for(const z of [-.87,.87]){
+      for(const [name,radius,width,color,offset] of [
+        ['Tire',.325,.24,0x1c2027,0],['Rim',.214,.03,0x8996a2,.12],['Hub',.08,.05,trim,.13]
+      ]){
+        const wheel=new T.Mesh(new T.CylinderGeometry(radius,radius,width,14),makeMaterial(color));
+        wheel.name=name;wheel.rotation.x=Math.PI/2;
+        wheel.position.set(x,.325,z+Math.sign(z)*offset);
+        wheel.castShadow=wheel.receiveShadow=true;g.add(wheel);
+      }
+    }
+  },
   Box:g=>box(g,'Box',[.85,.85,.85],[0,.425,0],0x95aaab),
   Sphere:g=>sphere(g,'Sphere',[.48,.48,.48],[0,.48,0],0x94a2ca)
 };
@@ -1285,7 +1323,7 @@ function renderBuildTools(){
   const list=document.createElement('div');list.className='build-items';
   function updateResults(){
     const query=buildSearch.trim().toLowerCase();
-    const types=query?Object.keys(buildItems).filter(type=>type.toLowerCase().includes(query)):buildCategories[buildCategory];
+    const types=query?Object.values(buildCategories).flat().filter(type=>type.toLowerCase().includes(query)):buildCategories[buildCategory];
     list.replaceChildren(...types.map(type=>{
       const control=button(type,()=>beginPlacement(type));
       const icon=document.createElement('img');icon.alt='';icon.src=buildIcon(type);
@@ -3497,7 +3535,7 @@ function renderAssets(el){
 const importDialog=$('import-reference-dialog'), importFile=$('reference-import-file');
 const importBrief=$('reference-import-brief'), importStatus=$('reference-import-status');
 const referenceTypes=['Location','Object','Person'];
-const referenceShapes={box:'Box',sphere:'Sphere',street:'Street',ground:'Ground',floor:'Floor',wall:'Wall'};
+const referenceShapes={box:'Box',sphere:'Sphere',street:'Street',ground:'Ground',floor:'Floor',wall:'Wall',sportsCar:'Reference sports car'};
 const frameLimit=8, draftLimit=24;
 let referenceImport, importedReviewId=null;
 function openReferenceImport(){
@@ -3506,6 +3544,9 @@ function openReferenceImport(){
   form.reset();
   referenceImport={projectId:currentProject().id,frames:[],rows:[],file:null,job:new AbortController()};
   $('reference-import-frames').replaceChildren();
+  $('reference-sample-result').hidden=true;
+  $('reference-sample-result').removeAttribute('src');
+  showReferencePrice(false);
   $('reference-analyze-label').textContent='Generate 3D layout';
   importStatus.textContent='';
   updateImportStep();
@@ -3523,6 +3564,10 @@ function updateImportStep(busy=false){
   const generation=$('reference-generation-step'),review=$('reference-import-review');
   generation.hidden=reviewing;generation.disabled=reviewing||busy;
   review.hidden=!reviewing;review.disabled=!reviewing||busy;
+}
+function showReferencePrice(sample){
+  $('reference-generate-cost').textContent=sample?'· Free sample':'· 1 credit';
+  $('reference-generation-note').textContent=sample?'Uses the built-in sample. No credits needed.':'Credit preview. No charges in this version.';
 }
 function referenceCanvas(source,sx,sy,sw,sh,maxWidth){
   const canvas=document.createElement('canvas'),scale=Math.min(1,maxWidth/Math.max(sw,sh));
@@ -3578,6 +3623,7 @@ async function sourceFrames(file,signal){
 importFile.onchange=async()=>{
   const draft=referenceImport;
   if(!draft)return;
+  draft.sample=null;showReferencePrice(false);
   draft.file=null;draft.frames=[];
   draft.rows.forEach(row=>{row.frames=[];});
   $('reference-import-frames').replaceChildren();
@@ -3601,6 +3647,47 @@ importFile.onchange=async()=>{
 function frameCaption(index,frame){
   return 'Frame '+(index+1)+(frame.time===null?'':' · '+frame.time.toFixed(2)+' s');
 }
+$('reference-try-sample').onclick=async()=>{
+  const draft=referenceImport;
+  if(!draft)return;
+  updateImportStep(true);
+  importStatus.textContent='Loading sample…';
+  const thumbnail=makeBuildItem(referenceShapes.sportsCar);
+  try{
+    const url=renderObjectThumbnail(thumbnail,720,405),image=new Image();
+    image.src=url;await image.decode();
+    const canvas=referenceCanvas(image,0,0,image.width,image.height,720);
+    const media=await referenceJPEG(canvas);
+    if(draft!==referenceImport||draft.job.signal.aborted)return;
+    const base='Sample sports car',records=assetLibrary().structures??[];
+    let name=base;
+    for(let index=2;records.some(record=>assetNameOrder.compare(record.name,name)===0);index++)name=base+' '+index;
+    draft.sample={url};
+    draft.frames=[{canvas,time:null}];
+    draft.file=new File([media],'sample-sports-car.jpg',{type:media.type});
+    importFile.value='';
+    $('reference-import-name').value=name;
+    importBrief.value='A low yellow sports car with a dark cabin and four wheels.';
+    const card=document.createElement('figure');
+    image.alt='Built-in sports car reference';
+    card.append(image,heading('Sample reference','figcaption'));
+    $('reference-import-frames').replaceChildren(card);
+    showReferencePrice(true);
+    importStatus.textContent='Sample ready.';
+  }catch(error){
+    if(draft===referenceImport)importStatus.textContent='Could not load the sample car.';
+  }finally{
+    disposeBuildItem(thumbnail);
+    if(draft===referenceImport)updateImportStep(false);
+  }
+};
+importBrief.addEventListener('input',()=>{
+  const draft=referenceImport;
+  if(!draft?.sample)return;
+  draft.sample=null;draft.file=null;draft.frames=[];
+  $('reference-import-frames').replaceChildren();
+  showReferencePrice(false);importStatus.textContent='';
+});
 function downloadReferenceFile(blob,name){
   const url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
@@ -3635,7 +3722,10 @@ function applyReferenceLayout(payload,name){
   referenceImport.rows=rows;
   updateImportStep();
   refreshImportRows();
-  importStatus.textContent='Review the suggested names, then add the assets to Workspace.';
+  if(referenceImport.sample){
+    const image=$('reference-sample-result');image.src=referenceImport.sample.url;image.hidden=false;
+    importStatus.textContent='Sample layout ready. No credits were used.';
+  }else importStatus.textContent='Review the suggested names, then add the assets to Workspace.';
   $('reference-import-rows').querySelector('input')?.focus();
 }
 async function generateReferenceLayout(){
@@ -3643,6 +3733,14 @@ async function generateReferenceLayout(){
   if(!draft)return;
   const name=$('reference-import-name').value.trim();
   if(!name){importStatus.textContent='Enter an asset name.';return;}
+  if(draft.sample){
+    applyReferenceLayout({assets:[{
+      type:'Object',shape:'sportsCar',size:[4.4,1.32,2.02],position:[5.5,1.5],yaw:18,
+      note:'Built-in sample for previewing the import workflow.',
+      frames:[{frame:1,box:[0,0,1,1],label:'Sample reference'}]
+    }]},name);
+    return;
+  }
   if(!draft.frames.length&&!brief){importStatus.textContent='Add a photo, walkthrough, or description first.';return;}
   updateImportStep(true);
   $('reference-analyze-label').textContent='Generating layout…';
