@@ -3556,7 +3556,8 @@ function loadProject(project,recoverEdit=false){
       if(activeGroup){
         const members=sceneAssets.filter(part=>part.parent).flatMap(part=>[part,...part.userData.roomWalls??[]]);
         selected.structure=new Set(members.filter(part=>part.visible&&activeGroup.has(sceneMemberKey(part))));
-        const record=sceneGroups.find(group=>group.id===sceneGroupId);
+        const record=sceneGroups.find(group=>group.id===sceneGroupId)??
+          assetLibrary().structures?.find(group=>group.id===sceneGroupId);
         selected.assetName=record?.name??(!sceneGroupId?assetName:undefined);
         selected.sceneGroupId=record?.id;
       }
