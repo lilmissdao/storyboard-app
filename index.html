@@ -297,10 +297,61 @@ header{flex:none}
 .track-ruler span:first-child{translate:0 -50%}.track-ruler span:last-child{translate:-100% -50%}
 .row-resize{position:absolute;inset:auto 0 0;height:5px;z-index:4;touch-action:none;cursor:row-resize}
 .row-resize:hover,.row-resize:focus-visible,.row-resize[data-dragging]{background:var(--mint);outline:none}
+#generation-shot-notes label{display:grid;gap:.25rem;margin:.55rem 0}#generation-shot-notes textarea{color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:.5rem;min-height:3rem;resize:vertical}
+#import-reference-dialog{width:min(790px,calc(100vw - 2rem));max-height:90vh;overflow:auto}
+#import-reference-dialog form,#import-reference-dialog fieldset:not([hidden]){display:grid;gap:.7rem}
+#import-reference-dialog textarea{width:100%;min-height:4rem;resize:vertical;background:var(--panel,#131d29);color:inherit;border:1px solid var(--line,#344354);border-radius:5px;padding:.55rem}
+#import-reference-dialog fieldset{border:1px solid var(--line,#344354);border-radius:6px;padding:.75rem}
+#import-reference-dialog h2,#import-reference-dialog p{margin:0}
+#import-reference-dialog :is(.import-heading,.import-entry){display:grid;grid-template-columns:minmax(130px,1fr) 98px minmax(90px,1fr) minmax(120px,1fr) auto;align-items:center;gap:.45rem}
+#import-reference-dialog :is(input,select){min-width:0;max-width:100%}
+#import-reference-dialog .import-entry>input{width:100%}
+#import-reference-dialog .import-heading{font-size:.85rem;color:var(--muted,#a3acb6)}
+#import-reference-dialog .import-contact{display:flex;gap:.4rem;flex-wrap:wrap}
+#import-reference-dialog figure,.reference-plates figure{margin:0}
+#import-reference-dialog figure img{display:block;width:99px;aspect-ratio:16/9;object-fit:contain;background:#111827;border-radius:4px}
+#import-reference-dialog figcaption,.reference-plates figcaption{font-size:.8rem;color:var(--muted,#a3acb6)}
+.reference-plates{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:.5rem;margin:.55rem 0}
+.reference-plates img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#111827;border-radius:4px}
+.asset-reference-meta{margin:.55rem 0;color:var(--muted,#a3acb6)}
+@media(max-width:600px){
+  #import-reference-dialog :is(.import-heading,.import-entry){grid-template-columns:minmax(110px,1fr) 84px 76px 84px auto;font-size:.8rem}
+  #import-reference-dialog .import-entry>input{padding:.3rem}
+}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.179.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.179.1/examples/jsm/"}}</script></head>
 <body><header><strong><span class="brand-icon" aria-hidden="true">▱</span>Storyboard APP</strong><div class="project-current"><span>Project</span><strong id="project-title">Bus Stop</strong></div>
 <div class="project-actions"><button id="projects-button">Projects</button><button id="save-current" class="primary">Save current</button><button id="undo-edit" type="button" title="Undo (Ctrl/⌘+Z)" disabled>Undo</button><button id="redo-edit" type="button" title="Redo (Ctrl/⌘+Shift+Z)" disabled>Redo</button></div><nav id="nav"></nav><span class="status" id="status"></span></header>
+<dialog id="import-reference-dialog" aria-labelledby="import-reference-title">
+  <form id="import-reference-form">
+    <div class="row"><h2 id="import-reference-title">Import Reference</h2><button type="button" id="close-reference-import">Cancel</button></div>
+    <label>Photo or walkthrough video <input id="reference-import-file" type="file" accept="image/*,video/*"></label>
+    <label>Describe the layout or add context <textarea id="reference-import-brief" maxlength="3000" placeholder="A street with a restaurant at the corner and a park across from it"></textarea></label>
+    <div id="reference-import-frames" class="import-contact"></div>
+    <div class="row"><button type="button" id="reference-analyze">Analyze reference</button><button type="button" id="reference-manual">Add asset manually</button></div>
+    <details id="reference-ai-settings">
+      <summary>Analysis options</summary>
+      <label>Project analysis access code <input id="reference-access-code" type="password" autocomplete="off"></label>
+      <p>Analyze sends the description and sampled images to the configured OpenAI service.</p>
+    </details>
+    <details id="reference-chatgpt">
+      <summary>Analyze with ChatGPT</summary>
+      <p>Attach the frame sheet in ChatGPT with the copied instructions, then paste the layout response here.</p>
+      <div class="row"><button type="button" id="reference-copy-instructions">Copy instructions</button><button type="button" id="reference-download-frames" hidden>Download frame sheet</button></div>
+      <label>Layout response <textarea id="reference-layout-response" spellcheck="false"></textarea></label>
+      <button type="button" id="reference-read-layout">Load layout</button>
+    </details>
+    <fieldset id="reference-import-review" hidden>
+      <legend>Name and review assets</legend>
+      <label>Asset folder <select id="reference-import-folder"></select></label>
+      <div class="import-heading" aria-hidden="true"><span>Name</span><span>Type</span><span>Width, height, depth (m)</span><span>Position X, Z (m)</span></div>
+      <div id="reference-import-rows"></div>
+      <label><input id="reference-review-confirm" type="checkbox"> I’ve reviewed the names and asset types</label>
+      <button type="submit" class="primary">Build layout</button>
+    </fieldset>
+    <output id="reference-import-status" role="status"></output>
+  </form>
+</dialog>
 <dialog id="projects-dialog" aria-labelledby="projects-title">
   <div class="row"><h2 id="projects-title">Projects</h2><button id="close-projects" aria-label="Close projects">Close</button></div>
   <form id="rename-project" class="row"><input id="project-name" aria-label="Current project name" required maxlength="60"><button>Rename</button></form>
@@ -341,7 +392,7 @@ header{flex:none}
   <div id="asset-save-toast" role="status" hidden><span aria-hidden="true">✓</span>Save successful</div></section>
   <div class="splitter" id="inspector-divider" role="separator" tabindex="0" aria-label="Resize inspector" aria-controls="inspector-panel" aria-orientation="vertical"></div>
   <aside id="inspector-panel" aria-label="Inspector">
-    <details id="editor-preview" open><summary>Render Preview</summary><div class="preview-screen" id="preview-screen"><canvas id="preview"></canvas><button id="play-shot-preview" aria-label="Play shot" type="button">▶ Play</button></div><div class="preview-actions" id="preview-actions"><button id="export-image" type="button">Export Image</button><button id="export-shot-video" type="button">Export Video</button></div></details>
+    <details id="editor-preview" open><summary>Render Preview</summary><div class="preview-screen" id="preview-screen"><canvas id="preview"></canvas><button id="play-shot-preview" aria-label="Play shot" type="button">▶ Play</button></div><div class="preview-actions" id="preview-actions"><button id="export-image" type="button">Export Image</button><button id="export-shot-video" type="button">Export Video</button><button id="prepare-generation" type="button">Prepare for Generation</button></div></details>
     <div id="inspector"></div>
   </aside>
   <div class="splitter" id="timeline-divider" role="separator" tabindex="0" aria-label="Resize timeline" aria-controls="timeline" aria-orientation="horizontal"></div>
@@ -937,6 +988,12 @@ const buildItems={
     box(g,'Seat',[.48,.09,.46],[0,.47,0],0x9b644c);
     box(g,'Back',[.48,.52,.075],[0,.75,-.19],0x9b644c);
     for(const x of [-.18,.18])for(const z of [-.17,.17])box(g,'Leg',[.055,.43,.055],[x,.215,z],0x634938);
+  },
+  'Reference person':g=>{
+    sphere(g,'Head',[.105,.14,.11],[0,1.61,0],0xaaaeb5);
+    box(g,'Torso',[.35,.56,.20],[0,1.18,0],0x727e92);
+    for(const x of [-.228,.228])box(g,'Arm',[.1,.56,.12],[x,1.14,0],0x727e92);
+    for(const x of [-.09,.09])box(g,'Leg',[.15,.87,.16],[x,.435,0],0x555e6e);
   },
   Box:g=>box(g,'Box',[.85,.85,.85],[0,.425,0],0x95aaab),
   Sphere:g=>sphere(g,'Sphere',[.48,.48,.48],[0,.48,0],0x94a2ca)
@@ -2010,7 +2067,7 @@ function finishInspector(object){
   return panel;
 }
 function renderUI(){
-for(const control of [previewPlay,$('play'),$('timeline-start'),$('timeline-end'),$('export-shot-video'),$('export-image')])control.disabled=!shots.length;
+for(const control of [previewPlay,$('play'),$('timeline-start'),$('timeline-end'),$('export-shot-video'),$('export-image'),$('prepare-generation')])control.disabled=!shots.length;
 wallCutsDirty=true;surfaceUpdates=true;stage.classList.toggle('is-moving-image',objectTool==='image'&&!!selected?.object);
 const tabs=['Workspace','Storyboard','Assets','Screenshots'];$('nav').replaceChildren(...tabs.map(t=>{const b=button(t,()=>activeTab(t));b.setAttribute('aria-pressed',t===tab);return b;}));
 if(tab!=='Storyboard'&&previewScreen.parentElement!==$('editor-preview'))$('editor-preview').append(previewScreen,previewActions);
@@ -2019,6 +2076,8 @@ if(editing){
 const r=rigSelection(), tools=$('tools');
 const newRig=type=>{select(null);creatingRig=type;renderUI();};
 tools.replaceChildren(
+  button('Import Reference',openReferenceImport),
+  ...(activeImportedReview()?[button('Save Review',saveImportedReview)]:[]),
   button('Reset view',()=>{editingFocus=false;resetWorkspaceView();handleSelection();$('hint').textContent='Default workspace view restored';}),
   button(isolated?'Exit isolation':'Isolate',()=>{isolated=!isolated;renderUI();}),
   ...(r?[button(r.type==='light'?'Reset light path':'Reset camera path',resetPath),button('Focus aim point',focusSelection)]:[]),
@@ -2037,7 +2096,10 @@ inspector.append(objectList);
 const library=assetLibrary();
 for(const record of library.structures??[]){
   objectList.append(entityButton(record,()=>selectSavedStructure(record),name=>{
-    if(renameSavedStructure(record.id,name))renderUI();
+    if(renameSavedStructure(record.id,name)){
+      if(selected?.sceneGroupId===record.id)selected.assetName=name;
+      renderUI();
+    }
   }));
 }
 for(const record of sceneGroups){
@@ -2511,6 +2573,7 @@ function updateTimelinePlayhead(){
 }
 function updateStoryboardSelection(){
   const caption=$('storyboard-preview-title');
+  if(caption&&caption.dataset.shot!==String(shot())){caption.dataset.shot=String(shot());refreshShotNotes();}
   if(caption)caption.textContent=shots.length?'Render Preview · Shot '+shotNumber(shot()):'Render Preview';
   for(const control of document.querySelectorAll('[data-storyboard-shot]')){
     control.setAttribute('aria-current',String(Number(control.dataset.storyboardShot)===shot()));
@@ -2555,7 +2618,7 @@ function renderAlt(){
   sidebar.append(controls,list);layout.append(sidebar);
   const screen=section('Render Preview','Storyboard/Preview');screen.className='storyboard-preview';
   screen.querySelector('summary').id='storyboard-preview-title';
-  screen.append(previewScreen,previewActions);layout.append(screen);
+  screen.append(previewScreen,previewActions);layout.append(screen);addShotNotes(screen);
   for(const item of shots){
     const card=document.createElement('div');card.className='shot-card';card.dataset.storyboardShot=item.id;
     const label='Shot '+shotNumber(item.id);
@@ -2754,7 +2817,8 @@ async function renderShotVideo(media,format,rig,signal){
     if(!['finalized','finalizing','canceled'].includes(output.state))await output.cancel();
   }
 }
-async function exportShotVideo(){
+async function exportShotVideo(packageShot=false){
+  packageShot=packageShot===true;
   if(shotExport)return;
   const rig=rigs.find(r=>r.type==='camera'&&r.shot===shot());
   const job=new AbortController();
@@ -2763,10 +2827,12 @@ async function exportShotVideo(){
   exportDownload.hidden=true;exportProgress.hidden=false;exportProgress.removeAttribute('value');
   exportClose.textContent='Cancel';exportClose.disabled=false;
   exportStatus.textContent='Preparing video encoder…';
+  $('shot-export-title').textContent=packageShot?'Prepare for Generation':'Export shot video';
   exportDialog.showModal();
   const size=preview.getSize(new T.Vector2()),ratio=preview.getPixelRatio();
   try{
     if(!rig)throw new Error('Add a camera to the current shot to export a video.');
+    const packageData=packageShot?await generationFiles(rig):null;
     const media=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.46.0/dist/bundles/mediabunny.mjs')
       .catch(()=>{throw new Error('Could not load the video encoder. Try again when you’re online.');});
     job.signal.throwIfAborted();
@@ -2783,10 +2849,12 @@ async function exportShotVideo(){
       let blob;
       try{blob=await renderShotVideo(media,format,rig,job.signal);}
       catch(error){if(job.signal.aborted)throw error;console.warn('Shot video encoding failed',error);continue;}
+      if(packageData){exportStatus.textContent='Packaging references…';blob=await packGeneration(packageData,blob,format.extension);}
+      job.signal.throwIfAborted();
       shotVideoUrl=URL.createObjectURL(blob);
       exportDownload.href=shotVideoUrl;
-      exportDownload.download='Shot '+shotNumber(rig.shot)+' reference.'+format.extension;
-      exportDownload.textContent='Download '+format.extension.toUpperCase();
+      exportDownload.download='Shot '+shotNumber(rig.shot)+(packageShot?' generation package.zip':' reference.'+format.extension);
+      exportDownload.textContent=packageShot?'Download shot package':'Download '+format.extension.toUpperCase();
       exportDownload.hidden=false;
       exportStatus.textContent='Shot '+shotNumber(rig.shot)+' is ready · '+shotLength(rig)+' s · 720p';
       return;
@@ -2805,6 +2873,97 @@ async function exportShotVideo(){
   }
 }
 $('export-shot-video').onclick=exportShotVideo;
+$('prepare-generation').onclick=()=>exportShotVideo(true);
+function visibleReferenceAssets(rig){
+  const records=(assetLibrary().structures??[]).filter(record=>record.imported?.revision>0&&(record.imported.plates.length||record.imported.type==='Location'));
+  const start=shotOrigin(rig),duration=shotLength(rig);
+  const visible=new Set(),matrix=new T.Matrix4(),frustum=new T.Frustum();
+  for(const fraction of [0,.25,.5,.75,1]){
+    evaluate(start+Math.min(duration*fraction,duration-.000001));
+    shotCamera.updateMatrixWorld(true);
+    matrix.multiplyMatrices(shotCamera.projectionMatrix,shotCamera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(matrix);
+    for(const record of records){
+      if(visible.has(record))continue;
+      if(structureMembers(record).some(member=>frustum.intersectsBox(new T.Box3().setFromObject(member))))visible.add(record);
+    }
+  }
+  return [...visible];
+}
+async function generationFiles(rig){
+  const files={},descriptions=[],assets=[];
+  const start=shotOrigin(rig),duration=shotLength(rig);
+  const shotRecord=shots.find(item=>item.id===rig.shot);
+  const relevant=visibleReferenceAssets(rig);
+  const [first,last]=await Promise.all([cameraSnapshot(start),cameraSnapshot(start+Math.max(0,duration-.000001))]);
+  const folder=(index,name)=>String(index+1).padStart(2,'0')+'-'+(name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'asset');
+  for(const [index,record] of relevant.entries()){
+    const ref=record.imported,assetFolder=folder(index,record.name),views=[];
+    const objects=structureMembers(record).map(member=>{
+      const dimensions=new T.Box3().setFromObject(member).getSize(v());
+      return {name:member.name,positionMeters:member.getWorldPosition(v()).toArray().map(value=>Number(value.toFixed(2))),
+        boundsMeters:dimensions.toArray().map(value=>Number(value.toFixed(2)))};
+    });
+    for(const [plateIndex,plate] of ref.plates.entries()){
+      const blob=await imageReference(plate.key);
+      if(!blob)continue;
+      const path='references/'+assetFolder+'/'+String(plateIndex+1).padStart(2,'0')+'.jpg';
+      files[path]=new Uint8Array(await blob.arrayBuffer());
+      views.push({filename:path,label:plate.label,sourceTimeSeconds:plate.time});
+    }
+    const overview=ref.type==='Location'?importedLocationMap(record):null;
+    if(overview){
+      const path='references/'+assetFolder+'/location-layout.png';
+      files[path]=new Uint8Array(await (await snapshotPNG(overview)).arrayBuffer());
+      views.push({filename:path,label:'Numbered location layout',sourceTimeSeconds:null});
+    }
+    if(!views.length)continue;
+    descriptions.push(record.name+' ('+ref.type+') — '+views.map(view=>view.filename+' ('+view.label+')').join(', '));
+    assets.push({id:record.id,name:record.name,type:ref.type,revision:ref.revision,note:ref.note,objects,views});
+  }
+  files['first-frame.png']=new Uint8Array(await first.arrayBuffer());
+  files['last-frame.png']=new Uint8Array(await last.arrayBuffer());
+  return {files,descriptions,assets,shotRecord,duration,camera:rigState(rig),lights:rigs.filter(light=>light.shot===rig.shot&&light.type==='light').map(rigState)};
+}
+async function packGeneration(packageData,video,extension){
+  const {zipSync,strToU8}=await import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js');
+  const {files,descriptions,assets,shotRecord,duration,camera,lights}=packageData;
+  const videoName='camera-preview.'+extension;
+  files[videoName]=new Uint8Array(await video.arrayBuffer());
+  const details=[
+    'Shot: '+shotRecord.name,'Duration: '+duration+' seconds',
+    'Use '+videoName+' for camera movement, shot timing, composition, and object placement. Use first-frame.png and last-frame.png in an opening/closing frame mode.',
+    'The 3D shapes are placeholders. Match the attached appearance references to their named assets. Preserve the layout and the lighting shown in the preview.',
+    ...descriptions,
+    ...(shotRecord.action?.trim()?['Action: '+shotRecord.action.trim()]:[]),
+    ...(shotRecord.dialogue?.trim()?['Dialogue or narration: '+shotRecord.dialogue.trim()]:[])
+  ];
+  files['prompt.txt']=strToU8(details.join('\n\n'));
+  files['shot.json']=strToU8(JSON.stringify({shot:shotRecord.name,durationSeconds:duration,camera,lights,assets},null,2));
+  return new Blob([zipSync(files,{level:0})],{type:'application/zip'});
+}
+function addShotNotes(panel){
+  const item=shots.find(shotItem=>shotItem.id===shot());
+  if(!item)return;
+  const notes=section('Shot notes','Storyboard/Shot notes',false);
+  for(const [key,title] of [['action','What happens'],['dialogue','Dialogue or narration']]){
+    const label=heading(title,'label'),text=document.createElement('textarea');
+    text.value=item[key]??'';text.maxLength=1500;
+    text.onchange=()=>{
+      item[key]=text.value.trim();markDirty();
+    };
+    label.append(text);notes.append(label);
+  }
+  notes.id='generation-shot-notes';panel.append(notes);
+}
+function refreshShotNotes(){
+  const notes=$('generation-shot-notes');
+  if(!notes)return;
+  const panel=notes.parentElement,open=notes.open;
+  notes.remove();addShotNotes(panel);
+  const next=$('generation-shot-notes');if(next)next.open=open;
+}
+
 let assetSelection=null;
 let referenceUrl=null;
 let referenceDatabase;
@@ -2933,7 +3092,8 @@ function renameSavedStructure(id,name){
 const buildingBlocks=new Set([...buildCategories.Structure,...buildCategories.Holes,...buildCategories.Roofs]);
 function assetsInScope(scope,library){
   return [...sceneAssets,...savedAssetEntries(library)].filter(asset=>{
-    if(!asset.assetRecord&&(!asset.parent||buildingBlocks.has(asset.userData.buildType)))return false;
+    if(!asset.assetRecord&&(!asset.parent||buildingBlocks.has(asset.userData.buildType)
+      ||library.structures?.some(record=>record.imported?.type&&record.imported.type!=='Location'&&record.keys.includes(sceneMemberKey(asset)))))return false;
     const key=assetKey(asset),folder=library.members[key]??'unfiled';
     if(library.excluded?.includes(key))return false;
     return scope==='all'||(scope==='favorites'?library.favorites.includes(key):folder===scope);
@@ -3026,6 +3186,7 @@ function renderAssets(el){
   el.replaceChildren();
   const layout=document.createElement('div');layout.className='asset-workspace';el.append(layout);
   const list=section('Project assets');layout.append(list);
+  list.append(button('Import Reference',openReferenceImport));
   const browser=document.createElement('div');browser.className='asset-browser';list.append(browser);
   const folders=document.createElement('div');folders.className='asset-folders';browser.append(folders);
   const catalogue=document.createElement('div');browser.append(catalogue);
@@ -3286,6 +3447,7 @@ function renderAssets(el){
   folderSelect.value=library.members[assetKey(asset)]??'';
   folderSelect.onchange=()=>{if(moveAssetToFolder(assetKey(asset),folderSelect.value))renderAssets(el);};
   folderLabel.append(folderSelect);panel.append(folderLabel);
+  if(asset.assetRecord?.imported)showImportedReferences(panel,asset.assetRecord);
   const reference=section('Appearance reference','Assets/'+assetKey(asset)+'/reference',false);panel.append(reference);
   const empty=heading('None','p');empty.className='reference-empty';empty.hidden=true;
   const message=heading('','output');message.setAttribute('role','status');message.hidden=true;
@@ -3332,6 +3494,483 @@ function renderAssets(el){
     }catch{setMessage('Could not save or read this image');}
     finally{upload.disabled=remove.disabled=false;}
   });
+}
+const importDialog=$('import-reference-dialog'), importFile=$('reference-import-file');
+const importBrief=$('reference-import-brief'), importStatus=$('reference-import-status');
+const referenceTypes=['Location','Object','Person'];
+const referenceShapes={box:'Box',sphere:'Sphere',street:'Street',ground:'Ground',floor:'Floor',wall:'Wall'};
+const frameLimit=8, draftLimit=24;
+let referenceImport, importedReviewId=null;
+const referenceInstructions=`Create an editable 3D blockout from the attached frame sheet and the description below. Each numbered panel is a frame from the same source; keep an entity that appears across frames as one asset. Return only JSON of the form {"assets":[{"name":"Suggested name","type":"Location|Object|Person","shape":"box|sphere|street|ground|floor|wall","size":[width,height,depth],"position":[x,z],"yaw":0,"color":"#9a9a9a","note":"Observed features and anything estimated or unseen","frames":[{"frame":1,"box":[left,top,width,height],"label":"View name"}]}]}. Use dimensions in meters, ground at Y=0, and yaw in degrees. When the source is a place, add one Location row for the whole place and Object or Person rows positioned relative to the location center. Include footprints for visible roads and lawns if useful. A Location row is a container, so its shape and size are ignored. Treat moving people as separate assets only when relevant and use Person for each distinct human subject. For a single object or person use one row. Group geometry by real entity; don't create every window as an asset. Bound each box within its own source frame with normalized coordinates from 0 to 1. List up to three useful views per asset. If there are no images, use an empty frames array. Include no more than 24 assets. Label estimates and unseen areas. Do not invent details beyond the provided evidence or requested description. The values Location|Object|Person and box|sphere|street|ground|floor|wall denote choices, not literal values.`;
+
+function openReferenceImport(){
+  if(importDialog.open)return;
+  const form=$('import-reference-form');
+  form.reset();
+  referenceImport={projectId:currentProject().id,frames:[],rows:[],file:null,urls:[],job:new AbortController()};
+  $('reference-import-folder').replaceChildren(new Option('Imported references',''),
+    ...assetLibrary().folders.map(folder=>new Option(folder.name,folder.id)));
+  $('reference-chatgpt').open=false;
+  $('reference-ai-settings').open=false;
+  $('reference-import-frames').replaceChildren();
+  $('reference-download-frames').hidden=true;
+  importStatus.textContent='';
+  refreshImportRows();
+  importDialog.showModal();
+}
+$('close-reference-import').onclick=()=>importDialog.close();
+importDialog.addEventListener('close',()=>{
+  referenceImport?.job.abort();
+  referenceImport?.urls.forEach(url=>URL.revokeObjectURL(url));
+  referenceImport=null;
+});
+importDialog.addEventListener('cancel',event=>{if(referenceImport?.saving)event.preventDefault();});
+
+function setImportBusy(busy){
+  for(const id of ['reference-import-file','reference-analyze','reference-manual','reference-read-layout','reference-copy-instructions','reference-download-frames']){
+    $(id).disabled=busy;
+  }
+  $('reference-import-review').disabled=busy;
+}
+function referenceCanvas(source,sx,sy,sw,sh,maxWidth){
+  const canvas=document.createElement('canvas'),scale=Math.min(1,maxWidth/Math.max(sw,sh));
+  canvas.width=Math.max(1,Math.round(sw*scale));canvas.height=Math.max(1,Math.round(sh*scale));
+  canvas.getContext('2d').drawImage(source,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+  return canvas;
+}
+function referenceJPEG(canvas){
+  return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Could not read this frame.')),'image/jpeg',.82));
+}
+function mediaReady(video,event,signal,action=()=>{}){
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(signal.reason);return;}
+    const remove=()=>{
+      video.removeEventListener(event,ready);
+      video.removeEventListener('error',fail);
+      signal.removeEventListener('abort',abort);
+      clearTimeout(timer);
+    };
+    const ready=()=>{remove();resolve();};
+    const fail=()=>{remove();reject(new Error('This browser could not read the video. Try an MP4 or WebM.'));};
+    const abort=()=>{remove();reject(signal.reason);};
+    const timer=setTimeout(fail,12000);
+    video.addEventListener(event,ready,{once:true});
+    video.addEventListener('error',fail,{once:true});
+    signal.addEventListener('abort',abort,{once:true});
+    action();
+  });
+}
+async function sourceFrames(file,signal){
+  if(file.size>100*1024*1024)throw new Error('Choose a file under 100 MB.');
+  if(file.type.startsWith('image/')){
+    const image=await createImageBitmap(file);
+    try{return [{canvas:referenceCanvas(image,0,0,image.width,image.height,1000),time:null}];}
+    finally{image.close();}
+  }
+  if(!file.type.startsWith('video/'))throw new Error('Choose a photo or a video.');
+  const video=document.createElement('video'),url=URL.createObjectURL(file);
+  video.muted=true;video.preload='auto';video.playsInline=true;
+  try{
+    await mediaReady(video,'loadeddata',signal,()=>{video.src=url;});
+    if(!Number.isFinite(video.duration)||!video.videoWidth)throw new Error('This video has no readable frames.');
+    if(video.duration>90)throw new Error('Trim the walkthrough to 90 seconds or less.');
+    const frames=[],count=Math.min(frameLimit,Math.max(1,Math.ceil(video.duration/2)));
+    for(let index=0;index<count;index++){
+      const position=index*(video.duration-.05)/count;
+      if(position>.01)await mediaReady(video,'seeked',signal,()=>{video.currentTime=position;});
+      frames.push({canvas:referenceCanvas(video,0,0,video.videoWidth,video.videoHeight,1000),time:video.currentTime});
+    }
+    return frames;
+  }finally{video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
+}
+importFile.onchange=async()=>{
+  const draft=referenceImport;
+  if(!draft)return;
+  draft.file=null;draft.frames=[];draft.urls.forEach(url=>URL.revokeObjectURL(url));draft.urls=[];
+  draft.rows.forEach(row=>{row.frames=[];});
+  refreshImportRows();
+  $('reference-import-frames').replaceChildren();
+  $('reference-download-frames').hidden=true;
+  const file=importFile.files[0];
+  if(!file)return;
+  setImportBusy(true);importStatus.textContent='Reading reference…';
+  try{
+    const frames=await sourceFrames(file,draft.job.signal);
+    if(draft!==referenceImport||draft.job.signal.aborted)return;
+    draft.file=file;draft.frames=frames;
+    for(const [index,frame] of frames.entries()){
+      const figure=document.createElement('figure'),image=new Image();
+      image.alt='Source frame '+(index+1);image.src=frame.canvas.toDataURL('image/jpeg',.7);
+      figure.append(image,heading(frameCaption(index,frame),'figcaption'));$('reference-import-frames').append(figure);
+    }
+    $('reference-download-frames').hidden=false;
+    importStatus.textContent=frames.length===1?'Reference ready.':frames.length+' frames sampled.';
+  }catch(error){if(!draft.job.signal.aborted)importStatus.textContent=error.message;}
+  finally{if(draft===referenceImport)setImportBusy(false);}
+};
+function frameCaption(index,frame){
+  return 'Frame '+(index+1)+(frame.time===null?'':' · '+frame.time.toFixed(2)+' s');
+}
+function referenceContactSheet(frames){
+  const canvas=document.createElement('canvas'),count=Math.min(2,frames.length),width=520,height=314;
+  canvas.width=count*width;canvas.height=Math.ceil(frames.length/count)*height;
+  const context=canvas.getContext('2d');
+  context.fillStyle='#141b25';context.fillRect(0,0,canvas.width,canvas.height);context.font='17px sans-serif';
+  frames.forEach((frame,index)=>{
+    const x=index%count*width,y=Math.floor(index/count)*height;
+    const scale=Math.min((width-16)/frame.canvas.width,(height-33)/frame.canvas.height);
+    context.drawImage(frame.canvas,x+8,y+8,frame.canvas.width*scale,frame.canvas.height*scale);
+    context.fillStyle='#fff';context.fillText(frameCaption(index,frame),x+8,y+height-8);
+  });
+  return canvas;
+}
+function downloadReferenceFile(blob,name){
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+$('reference-copy-instructions').onclick=async()=>{
+  try{
+    await navigator.clipboard.writeText(referenceInstructions+'\n\nDescription: '+importBrief.value.trim());
+    importStatus.textContent='Instructions copied.';
+  }catch{importStatus.textContent='Clipboard access unavailable in this browser.';}
+};
+$('reference-download-frames').onclick=async()=>{
+  try{downloadReferenceFile(await referenceJPEG(referenceContactSheet(referenceImport.frames)),'reference-frames.jpg');}
+  catch{importStatus.textContent='Could not export the frame sheet.';}
+};
+function readLayoutText(text){
+  return JSON.parse(text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
+}
+function referenceVector(input,defaults,min,max){
+  return defaults.map((value,index)=>typeof input?.[index]==='number'&&Number.isFinite(input[index])
+    ?T.MathUtils.clamp(input[index],min,max):value);
+}
+function normalizeReferenceLayout(payload,frameCount){
+  if(!Array.isArray(payload?.assets)||!payload.assets.length)throw new Error('The layout needs an assets list.');
+  if(payload.assets.length>draftLimit)throw new Error('A layout can contain up to '+draftLimit+' assets.');
+  return payload.assets.map(row=>{
+    const type=referenceTypes.includes(row?.type)?row.type:'Object';
+    return {name:typeof row?.name==='string'?row.name.trim().slice(0,80):'',type,
+      shape:Object.hasOwn(referenceShapes,row?.shape)?row.shape:'box',
+      size:referenceVector(row?.size,type==='Person'?[.48,1.75,.24]:[1,1,1],.03,80),
+      position:referenceVector(row?.position,[0,0],-80,80),
+      yaw:typeof row?.yaw==='number'&&Number.isFinite(row.yaw)?row.yaw%360:0,
+      color:/^#[\da-f]{6}$/i.test(row?.color)?row.color:null,
+      note:typeof row?.note==='string'?row.note.slice(0,500):'',
+      frames:(Array.isArray(row?.frames)?row.frames:[])
+        .filter(view=>Number.isInteger(view?.frame)&&view.frame>=1&&view.frame<=frameCount).slice(0,3)
+        .map(view=>({frame:view.frame,box:referenceVector(view.box,[0,0,1,1],0,1),
+          label:typeof view.label==='string'?view.label.trim().slice(0,70):''}))
+    };
+  });
+}
+function applyReferenceLayout(payload){
+  referenceImport.rows=normalizeReferenceLayout(payload,referenceImport.frames.length);
+  refreshImportRows();
+  importStatus.textContent='Confirm the names and types, then build the layout.';
+  $('reference-import-rows').querySelector('input')?.focus();
+}
+$('reference-read-layout').onclick=()=>{
+  try{applyReferenceLayout(readLayoutText($('reference-layout-response').value));}
+  catch(error){importStatus.textContent=error instanceof SyntaxError?'Paste the complete JSON layout response.':error.message;}
+};
+$('reference-analyze').onclick=async()=>{
+  const draft=referenceImport,brief=importBrief.value.trim();
+  if(!draft.frames.length&&!brief){importStatus.textContent='Add a photo, walkthrough, or description first.';return;}
+  setImportBusy(true);importStatus.textContent='Analyzing the reference…';
+  try{
+    const frames=draft.frames.map(({canvas,time},index)=>({image:canvas.toDataURL('image/jpeg',.72),
+      label:frameCaption(index,{time})}));
+    const response=await fetch('/api/analyze-reference',{method:'POST',signal:draft.job.signal,
+      headers:{'Content-Type':'application/json','X-Reference-Access':$('reference-access-code').value.trim()},
+      body:JSON.stringify({brief,frames})});
+    const result=await response.json().catch(()=>null);
+    if(!response.ok)throw new Error(result?.error??'Automatic analysis is unavailable on this deployment.');
+    if(draft===referenceImport)applyReferenceLayout(result);
+  }catch(error){
+    if(draft===referenceImport&&!draft.job.signal.aborted){
+      importStatus.textContent=error.message;
+      $('reference-chatgpt').open=true;
+      if(error.message.includes('access code'))$('reference-ai-settings').open=true;
+    }
+  }finally{if(draft===referenceImport)setImportBusy(false);}
+};
+$('reference-manual').onclick=()=>{
+  const {rows,frames}=referenceImport;
+  if(rows.length>=draftLimit){importStatus.textContent='A layout can contain up to '+draftLimit+' assets.';return;}
+  rows.push({name:'',type:'Object',shape:'box',size:[1,1,1],position:[rows.length*1.5,0],
+    yaw:0,color:null,note:'',frames:frames.length?[{frame:1,box:[0,0,1,1],label:'Source view'}]:[]});
+  refreshImportRows();
+  $('reference-import-rows').lastElementChild.querySelector('input').focus();
+};
+function refreshImportRows(){
+  const {rows}=referenceImport;
+  $('reference-import-review').hidden=!rows.length;
+  $('reference-review-confirm').checked=false;
+  const container=$('reference-import-rows');
+  container.replaceChildren(...rows.map((row,index)=>{
+    const entry=document.createElement('div');entry.className='import-entry';
+    const name=document.createElement('input');name.required=true;name.maxLength=80;name.value=row.name;
+    name.setAttribute('aria-label','Asset '+(index+1)+' name');
+    const type=document.createElement('select');type.setAttribute('aria-label','Asset '+(index+1)+' type');
+    type.append(...referenceTypes.map(category=>new Option(category,category)));type.value=row.type;
+    const size=document.createElement('input'),position=document.createElement('input');
+    size.setAttribute('aria-label','Asset '+(index+1)+' dimensions in meters');
+    position.setAttribute('aria-label','Asset '+(index+1)+' X and Z position in meters');
+    size.value=row.size.join(', ');position.value=row.position.join(', ');
+    const updateType=()=>{row.type=type.value;size.disabled=position.disabled=row.type==='Location';};
+    updateType();type.onchange=updateType;
+    name.oninput=()=>{row.name=name.value;};
+    size.oninput=()=>{row.sizeText=size.value;};position.oninput=()=>{row.positionText=position.value;};
+    size.value=row.sizeText??size.value;position.value=row.positionText??position.value;
+    const remove=button('×',()=>{rows.splice(index,1);refreshImportRows();});
+    remove.type='button';remove.setAttribute('aria-label','Remove asset '+(index+1));
+    entry.append(name,type,size,position,remove);return entry;
+  }));
+}
+function reviewReferenceRows(draft){
+  const used=new Set();
+  const existing=assetLibrary().structures??[];
+  return draft.rows.map(row=>{
+    const name=row.name.trim(),folded=name.toLowerCase();
+    if(!name)throw new Error('Name every asset before building the layout.');
+    if(used.has(folded)||existing.some(record=>assetNameOrder.compare(record.name,name)===0)){
+      throw new Error('“'+name+'” is already in use. Give it a distinct name.');
+    }
+    used.add(folded);
+    function meters(text,value,min,max){
+      if(text===undefined)return value;
+      const parts=text.split(',').map(part=>part.trim());
+      if(parts.length!==value.length||parts.some(part=>!part||!Number.isFinite(Number(part))||Number(part)<min||Number(part)>max)){
+        throw new Error('Check the measurements for “'+name+'”. Use comma-separated values in meters.');
+      }
+      return parts.map(Number);
+    }
+    return {...row,name,size:row.type==='Location'?row.size:meters(row.sizeText,row.size,.03,80),
+      position:row.type==='Location'?row.position:meters(row.positionText,row.position,-80,80)};
+  });
+}
+function makeImportedMember(row){
+  const type=row.type==='Person'?'Reference person':referenceShapes[row.shape];
+  const object=makeBuildItem(type),bounds=objectLocalBounds(object);
+  const base=bounds.getSize(v());
+  object.name=row.name;
+  object.scale.set(...row.size.map((length,index)=>length/Math.max(.01,base.getComponent(index))));
+  object.position.set(row.position[0],-bounds.min.y*object.scale.y,row.position[1]);
+  object.rotation.y=T.MathUtils.degToRad(row.yaw);
+  if(row.color)applyFinish(object,{color:row.color});
+  return object;
+}
+async function storeReferenceMedia(draft,rows,batch,keys){
+  const sourceKey=draft.file?'import-source:'+batch:null;
+  if(sourceKey){await imageReference(sourceKey,draft.file);keys.push(sourceKey);}
+  const frameKeys=new Map();
+  const results=await Promise.allSettled(rows.map(async(row,index)=>{
+    const plates=[];
+    for(const [viewIndex,view] of row.frames.entries()){
+      const frame=draft.frames[view.frame-1];
+      if(!frame)continue;
+      const {width,height}=frame.canvas;
+      const [left,top,w,h]=view.box, x=Math.min(width-1,Math.floor(left*width)), y=Math.min(height-1,Math.floor(top*height));
+      const sw=Math.max(1,Math.min(width-x,Math.round(w*width))),sh=Math.max(1,Math.min(height-y,Math.round(h*height)));
+      let key='import-plate:'+batch+':'+index+':'+viewIndex;
+      const isFull=x===0&&y===0&&sw===width&&sh===height;
+      if(isFull)key='import-frame:'+batch+':'+view.frame;
+      if(!frameKeys.has(key)){
+        const store=(async()=>{
+          const cropped=referenceCanvas(frame.canvas,x,y,sw,sh,800);
+          await imageReference(key,await referenceJPEG(cropped));keys.push(key);
+        })();
+        frameKeys.set(key,store);
+      }
+      await frameKeys.get(key);
+      plates.push({key,label:view.label||'Source view',frame:view.frame,time:frame.time});
+    }
+    return {sourceKey,sourceName:draft.file?.name??'',plates};
+  }));
+  return results.map(result=>{if(result.status==='rejected')throw result.reason;return result.value;});
+}
+function importedSnapshot(members,type){
+  return members.map(member=>{
+    member.updateWorldMatrix(true,false);
+    const state=objectState(member),world=member.matrixWorld.toArray();
+    const bounds=objectLocalBounds(member).getSize(v()).multiply(member.scale);
+    if(type!=='Location'){
+      state.position=[0,0,0];world[12]=world[13]=world[14]=0;
+    }
+    return {state,world,source:sceneMemberKey(member),dimensions:bounds.toArray()};
+  });
+}
+$('import-reference-form').onsubmit=async event=>{
+  event.preventDefault();
+  const draft=referenceImport,project=currentProject();
+  if(!draft?.rows.length||draft.projectId!==project.id||draft.saving)return;
+  try{
+    const rows=reviewReferenceRows(draft);
+    if(rows.filter(row=>row.type==='Location').length>1)throw new Error('Build one location per import.');
+    if(!rows.some(row=>row.type!=='Location'))throw new Error('Add a building, surface, object, or person to place in the location.');
+    if(!$('reference-review-confirm').checked)throw new Error('Confirm the names and asset types before building.');
+    const library=structuredClone(assetLibrary()),records=library.structures??=[];
+    const batch=T.MathUtils.generateUUID(),mediaKeys=[],members=[];
+    const folderSelect=$('reference-import-folder');
+    let folder=folderSelect.value;
+    if(!folder){
+      folder=library.folders.find(item=>assetNameOrder.compare(item.name,'Imported references')===0)?.id??T.MathUtils.generateUUID();
+      if(!library.folders.some(item=>item.id===folder))library.folders.push({id:folder,name:'Imported references'});
+    }
+    draft.saving=true;setImportBusy(true);$('close-reference-import').disabled=true;
+    importStatus.textContent='Building layout…';
+    let stored=false;
+    try{
+      const media=await storeReferenceMedia(draft,rows,batch,mediaKeys);
+      const objectsByRow=rows.map(row=>{
+        if(row.type==='Location')return null;
+        const member=makeImportedMember(row);members.push(member);return member;
+      });
+      commitHistory();
+      for(const member of members){objects.add(member);sceneAssets.push(member);}
+      const created=rows.map((row,index)=>{
+        const parts=objectsByRow[index]?[objectsByRow[index]]:members;
+        const id=T.MathUtils.generateUUID();
+        library.members[id]=folder;
+        return {id,name:row.name,keys:parts.map(sceneMemberKey),snapshot:importedSnapshot(parts,row.type),
+          thumbnail:structureThumbnail(parts),imported:{type:row.type,batch,revision:0,note:row.note,...media[index]}};
+      });
+      records.push(...created);
+      const data=serializeProject();
+      const items=projects.items.map(item=>item.id===project.id?{...item,data,assetLibrary:library}:item);
+      if(!persistProjects({...projects,items}))throw new Error('Could not save this import in the browser.');
+      stored=true;queueHistory();commitHistory();savedSceneKey=JSON.stringify(data);dirty=false;
+      const focus=created.find(record=>record.imported.type==='Location')??created[0];
+      importedReviewId=focus.id;
+      importDialog.close();
+      activeTab('Workspace');selectSavedStructure(focus);
+      const bounds=new T.Box3();
+      members.forEach(member=>bounds.expandByObject(member));
+      orbit.target.copy(bounds.getCenter(v()));
+      const distance=Math.max(3,bounds.getSize(v()).length()*1.1);
+      view.position.copy(orbit.target).add(v(1,.78,1).normalize().multiplyScalar(distance));orbit.update();
+      $('status').textContent='Review the layout, then click Save Review.';
+    }catch(error){
+      if(!stored){
+        for(const member of members){
+          const index=sceneAssets.indexOf(member);if(index!==-1)sceneAssets.splice(index,1);
+          disposeBuildItem(member);
+        }
+        await Promise.allSettled(mediaKeys.map(key=>imageReference(key,null)));
+      }
+      throw error;
+    }finally{
+      draft.saving=false;setImportBusy(false);$('close-reference-import').disabled=false;
+    }
+  }catch(error){importStatus.textContent=error.message;}
+};
+function currentImportedRecord(){
+  const records=assetLibrary().structures??[];
+  return records.find(record=>record.imported&&record.id===selected?.sceneGroupId)
+    ??records.find(record=>record.imported&&record.imported.type!=='Location'
+      &&selected?.object&&record.keys.includes(sceneMemberKey(selected.object)));
+}
+function activeImportedReview(){
+  const records=assetLibrary().structures??[];
+  return currentImportedRecord()??records.find(record=>record.imported&&record.id===importedReviewId)
+    ??records.find(record=>record.imported?.revision===0&&structureMembers(record).length);
+}
+function saveImportedReview(){
+  const focus=activeImportedReview();
+  if(!focus)return;
+  const project=currentProject(),library=structuredClone(assetLibrary());
+  const records=library.structures.filter(record=>record.imported?.batch===focus.imported.batch);
+  let updated=0;
+  for(const record of records){
+    const members=structureMembers(record);
+    if(!members.length)continue;
+    const snapshot=importedSnapshot(members,record.imported.type);
+    if(record.imported.revision&&JSON.stringify(snapshot)===JSON.stringify(record.snapshot))continue;
+    record.snapshot=snapshot;
+    record.thumbnail=structureThumbnail(members);
+    record.imported.revision++;
+    updated++;
+  }
+  if(!updated){$('status').textContent='The asset review is up to date.';return;}
+  const data=serializeProject(),items=projects.items.map(item=>item.id===project.id?{...item,assetLibrary:library,data}:item);
+  if(!persistProjects({...projects,items}))return;
+  if(dirty)queueHistory();
+  commitHistory();savedSceneKey=JSON.stringify(data);dirty=false;
+  importedReviewId=null;renderUI();
+  $('status').textContent=updated===1?'Asset review saved.':updated+' asset reviews saved.';
+}
+function importedLocationMap(record){
+  const entries=record.snapshot.filter(item=>item.dimensions);
+  if(!entries.length)return null;
+  const points=entries.map(({state,dimensions},index)=>({
+    label:state.name,x:state.position[0],z:state.position[2],width:dimensions[0],depth:dimensions[2],
+    yaw:state.rotation[1],color:state.finish?.color??'#5a6f83',number:index+1
+  }));
+  const extrema=points.map(item=>{
+    const x=Math.abs(Math.cos(item.yaw))*item.width/2+Math.abs(Math.sin(item.yaw))*item.depth/2;
+    const z=Math.abs(Math.sin(item.yaw))*item.width/2+Math.abs(Math.cos(item.yaw))*item.depth/2;
+    return [item.x-x,item.x+x,item.z-z,item.z+z];
+  });
+  const minX=Math.min(...extrema.map(edge=>edge[0])), maxX=Math.max(...extrema.map(edge=>edge[1]));
+  const minZ=Math.min(...extrema.map(edge=>edge[2])), maxZ=Math.max(...extrema.map(edge=>edge[3]));
+  const canvas=document.createElement('canvas');canvas.width=960;canvas.height=Math.max(500,62+points.length*21);
+  const ctx=canvas.getContext('2d'),mapWidth=660,padding=35;
+  const scale=Math.min((mapWidth-padding*2)/(maxX-minX),(canvas.height-padding*2)/(maxZ-minZ));
+  ctx.fillStyle='#101925';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#182635';ctx.fillRect(12,12,mapWidth-14,canvas.height-24);
+  const project=item=>[mapWidth/2+(item.x-(minX+maxX)/2)*scale,canvas.height/2+(item.z-(minZ+maxZ)/2)*scale];
+  for(const item of [...points].sort((a,b)=>b.width*b.depth-a.width*a.depth)){
+    ctx.save();ctx.translate(...project(item));ctx.rotate(-item.yaw);ctx.fillStyle=item.color;
+    const width=Math.max(item.width*scale,10),height=Math.max(item.depth*scale,10);
+    ctx.fillRect(-width/2,-height/2,width,height);ctx.strokeStyle='#d3dce6';ctx.strokeRect(-width/2,-height/2,width,height);
+    ctx.restore();
+  }
+  ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+  for(const item of points){
+    const [x,y]=project(item);
+    ctx.fillStyle='#14232b';ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#62e5cf';ctx.fillText(item.number,x,y);
+  }
+  ctx.textAlign='left';ctx.fillStyle='#e4edf4';ctx.fillText(record.name,mapWidth+10,26,270);
+  ctx.font='15px sans-serif';
+  points.forEach((item,index)=>ctx.fillText(item.number+'. '+item.label,mapWidth+10,56+index*21,270));
+  return canvas;
+}
+function showImportedReferences(panel,record){
+  const imported=record.imported;
+  const overview=imported.type==='Location'?importedLocationMap(record):null;
+  const meta=heading(imported.type+' · '+(imported.revision?'Revision '+imported.revision:'Draft'),'p');
+  meta.className='asset-reference-meta';panel.append(meta);
+  if(structureMembers(record).length)panel.append(button('Review in Workspace',()=>{
+    importedReviewId=record.id;activeTab('Workspace');selectSavedStructure(record);
+  }));
+  const sectionBody=section('Source references','Assets/'+record.id+'/sources'),gallery=document.createElement('div');
+  gallery.className='reference-plates';panel.append(sectionBody);
+  if(imported.note)sectionBody.append(heading(imported.note,'p'));
+  if(overview){
+    const open=button('View location layout',()=>showFullscreenScreenshot(record.name+' · Location layout',overview.toDataURL('image/png')));
+    sectionBody.append(open);
+  }
+  sectionBody.append(gallery);
+  for(const plate of imported.plates){
+    const figure=document.createElement('figure'),image=new Image();image.alt=plate.label;
+    const open=button('',()=>showFullscreenScreenshot(record.name+' · '+plate.label,image.src));open.disabled=true;
+    open.setAttribute('aria-label','View '+plate.label);open.append(image);
+    const caption=plate.label+(plate.time===null?'':' · '+plate.time.toFixed(2)+' s');
+    figure.append(open,heading(caption,'figcaption'));gallery.append(figure);
+    imageReference(plate.key).then(blob=>{
+      if(!blob||!sectionBody.isConnected)return;
+      image.src=URL.createObjectURL(blob);galleryUrls.add(image.src);open.disabled=false;
+    }).catch(()=>{figure.remove();});
+  }
+  if(imported.sourceKey)sectionBody.append(button('Download original',async()=>{
+    try{
+      const blob=await imageReference(imported.sourceKey);
+      if(blob)downloadReferenceFile(blob,imported.sourceName);
+      else $('status').textContent='The original reference is no longer stored in this browser.';
+    }catch{$('status').textContent='Could not open the original reference.';}
+  }));
 }
 const projectStoreKey='storyboard-projects-v1';
 let rowHeights={},sceneGroups=[];
@@ -3507,7 +4146,7 @@ function loadProject(project,recoverEdit=false){
   const assetName=selected?.assetName,sceneGroupId=selected?.sceneGroupId;
   const activeWall=activeObject?.userData.roomSide===undefined?null:wallAddress(activeObject);
   clearScreenshotPreview();releaseGalleryUrls();
-  if(!recoverEdit){transformOpen=false;resetWorkspaceView();time=0;assetScope='all';assetQuery='';assetSort='manual';assetOrderDrafts.clear();}
+  if(!recoverEdit){importedReviewId=null;transformOpen=false;resetWorkspaceView();time=0;assetScope='all';assetQuery='';assetSort='manual';assetOrderDrafts.clear();}
   stopPlacement();cancelDraft();resetRig=null;creatingRig=false;pickingFocus=false;
   editingFocus=false;isolated=false;assetSelection=null;currentSkyPreset='';
   setPlaying(false);
@@ -4559,7 +5198,7 @@ window.addEventListener('keyup',e=>{
 window.addEventListener('keydown',e=>{
 if(e.key==='Escape'&&!assetCardMenu.hidden){e.preventDefault();assetCardMenu.hidden=true;return;}
 if(e.key==='Escape'&&!saveAssetForm.hidden){e.preventDefault();cancelSaveAsset(true);return;}
-if(exportDialog.open||screenshotViewer.open||document.querySelector('.asset-folder-confirm[open]'))return;
+if($('import-reference-dialog').open||exportDialog.open||screenshotViewer.open||document.querySelector('.asset-folder-confirm[open]'))return;
 if(e.key==='Shift'&&placing==='Wall'&&!buildStart&&placementHover){previewPlacement(placementHover,true);return;}
 if(e.key==='Escape'&&cancelCardDrag){e.preventDefault();cancelCardDrag();return;}
 if(e.key==='Escape'&&!$('projects-dialog').open){
