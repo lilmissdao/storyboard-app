@@ -13,11 +13,12 @@ function authorized(expected,provided){
 }
 
 export default async function handler(request,response){
+  const key=process.env.OPENAI_API_KEY,access=process.env.STORYBOARD_REFERENCE_ACCESS_CODE;
+  if(request.method==='GET')return send(response,200,{available:Boolean(key&&access)});
   if(request.method!=='POST'){
-    response.setHeader('Allow','POST');
+    response.setHeader('Allow','GET, POST');
     return send(response,405,{error:'Send a POST request.'});
   }
-  const key=process.env.OPENAI_API_KEY,access=process.env.STORYBOARD_REFERENCE_ACCESS_CODE;
   if(!key||!access)return send(response,503,{error:'Automatic analysis hasn’t been configured. Use Analyze with ChatGPT or add assets manually.'});
   if(!authorized(access,request.headers['x-reference-access'])){
     return send(response,403,{error:'Enter the project analysis access code in Analysis options.'});
