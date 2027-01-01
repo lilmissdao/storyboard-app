@@ -304,7 +304,6 @@ header{flex:none}
 #import-reference-dialog fieldset{border:1px solid var(--line,#344354);border-radius:6px;padding:.75rem}
 #import-reference-dialog h2,#import-reference-dialog p{margin:0}
 #import-reference-dialog #reference-import-status:empty{display:none}
-#import-reference-dialog #reference-ai-settings[hidden]{display:none}
 #import-reference-dialog .reference-import-source{display:grid;grid-template-columns:minmax(0,1fr);gap:.4rem}
 #import-reference-dialog .reference-import-source input{justify-self:start}
 #import-reference-dialog #reference-import-brief{min-height:7rem}
@@ -313,8 +312,10 @@ header{flex:none}
 #import-reference-dialog .import-entry input{width:100%}
 #import-reference-dialog .import-review-actions{justify-content:space-between}
 #import-reference-dialog .import-review-help{color:var(--muted,#a3acb6)}
-#import-reference-dialog #reference-chatgpt ol{padding-left:1.4rem}
-#import-reference-dialog #reference-chatgpt li+li{margin-top:.55rem}
+#import-reference-dialog .import-generation{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.65rem;padding:.7rem .75rem;border:1px solid var(--line);border-radius:6px}
+#import-reference-dialog .import-generation p{color:var(--muted,#a3acb6)}
+#import-reference-dialog .import-generation button{white-space:nowrap}
+#import-reference-dialog .import-generation-cost{font-size:.87em;opacity:.8;margin-left:.45em}
 #import-reference-dialog :is(input,select){min-width:0;max-width:100%}
 #import-reference-dialog .import-contact{display:flex;gap:.4rem;flex-wrap:wrap}
 #import-reference-dialog figure,.reference-plates figure{margin:0}
@@ -333,27 +334,17 @@ header{flex:none}
     <label class="reference-import-source">Photo or walkthrough video <input id="reference-import-file" type="file" accept="image/*,video/*"></label>
     <label class="reference-import-source">Description (optional) <textarea id="reference-import-brief" maxlength="3000" placeholder="What should the 3D scene include?"></textarea></label>
     <div id="reference-import-frames" class="import-contact"></div>
+    <div class="import-generation">
+      <button type="button" id="reference-analyze" class="primary"><span id="reference-analyze-label">Generate 3D layout</span><span class="import-generation-cost">· 1 credit</span></button>
+      <p>Credit preview. No charges in this version.</p>
+    </div>
+    <output id="reference-import-status" role="status"></output>
     <fieldset id="reference-import-review">
       <legend>Name and review assets</legend>
       <div id="reference-import-rows"></div>
       <p class="import-review-help">Your upload stays attached to the asset. You can move and resize the 3D stand-in in Workspace.</p>
-      <div class="row import-review-actions"><button type="button" id="reference-manual">+ Add another asset</button><button type="submit" class="primary">Add to Workspace</button></div>
+      <div class="row import-review-actions"><button type="button" id="reference-manual">+ Add another asset</button><button type="submit" id="reference-add-to-workspace">Add without AI</button></div>
     </fieldset>
-    <output id="reference-import-status" role="status"></output>
-    <button type="button" id="reference-analyze" hidden>Analyze reference</button>
-    <label id="reference-ai-settings" hidden>Project analysis access code <input id="reference-access-code" type="password" autocomplete="off"></label>
-    <details id="reference-chatgpt">
-      <summary>Use ChatGPT to suggest a 3D layout</summary>
-      <ol>
-        <li><a href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a> and paste the copied request into a new chat. Attach your original photo, or attach the preview images if you’re using a video.
-          <div class="row"><button type="button" id="reference-copy-instructions">Copy request for ChatGPT</button><button type="button" id="reference-download-frames" hidden>Download video preview images</button></div>
-        </li>
-        <li>Copy ChatGPT’s full reply into the box below. It contains the suggested objects and where to place them.
-          <label class="reference-import-source">ChatGPT reply <textarea id="reference-layout-response" spellcheck="false"></textarea></label>
-          <button type="button" id="reference-read-layout">Preview suggested assets</button>
-        </li>
-      </ol>
-    </details>
   </form>
 </dialog>
 <dialog id="projects-dialog" aria-labelledby="projects-title">
@@ -3505,27 +3496,17 @@ const referenceTypes=['Location','Object','Person'];
 const referenceShapes={box:'Box',sphere:'Sphere',street:'Street',ground:'Ground',floor:'Floor',wall:'Wall'};
 const frameLimit=8, draftLimit=24;
 let referenceImport, importedReviewId=null;
-const referenceInstructions=`Create an editable 3D blockout from the attached frame sheet and the description below. Each numbered panel is a frame from the same source; keep an entity that appears across frames as one asset. Return only JSON of the form {"assets":[{"name":"Suggested name","type":"Location|Object|Person","shape":"box|sphere|street|ground|floor|wall","size":[width,height,depth],"position":[x,z],"yaw":0,"color":"#9a9a9a","note":"Observed features and anything estimated or unseen","frames":[{"frame":1,"box":[left,top,width,height],"label":"View name"}]}]}. Use dimensions in meters, ground at Y=0, and yaw in degrees. When the source is a place, add one Location row for the whole place and Object or Person rows positioned relative to the location center. Include footprints for visible roads and lawns if useful. A Location row is a container, so its shape and size are ignored. Treat moving people as separate assets only when relevant and use Person for each distinct human subject. For a single object or person use one row. Group geometry by real entity; don't create every window as an asset. Bound each box within its own source frame with normalized coordinates from 0 to 1. List up to three useful views per asset. If there are no images, use an empty frames array. Include no more than 24 assets. Label estimates and unseen areas. Do not invent details beyond the provided evidence or requested description. The values Location|Object|Person and box|sphere|street|ground|floor|wall denote choices, not literal values.`;
-
 function openReferenceImport(){
   if(importDialog.open)return;
   const form=$('import-reference-form');
   form.reset();
   referenceImport={projectId:currentProject().id,frames:[],rows:[blankReferenceAsset(0)],file:null,job:new AbortController()};
-  $('reference-chatgpt').open=false;
-  $('reference-ai-settings').hidden=true;
-  const analyze=$('reference-analyze');
-  analyze.hidden=true;
   $('reference-import-frames').replaceChildren();
-  $('reference-download-frames').hidden=true;
+  $('reference-analyze-label').textContent='Generate 3D layout';
+  $('reference-add-to-workspace').textContent='Add without AI';
   importStatus.textContent='';
   refreshImportRows();
   importDialog.showModal();
-  const draft=referenceImport;
-  fetch('/api/analyze-reference',{signal:draft.job.signal,cache:'no-store'})
-    .then(response=>response.ok?response.json():null)
-    .then(status=>{if(draft===referenceImport&&!draft.job.signal.aborted)analyze.hidden=status?.available!==true;})
-    .catch(()=>{});
 }
 $('close-reference-import').onclick=()=>importDialog.close();
 importDialog.addEventListener('close',()=>{
@@ -3535,7 +3516,7 @@ importDialog.addEventListener('close',()=>{
 importDialog.addEventListener('cancel',event=>{if(referenceImport?.saving)event.preventDefault();});
 
 function setImportBusy(busy){
-  for(const id of ['reference-import-file','reference-analyze','reference-manual','reference-read-layout','reference-copy-instructions','reference-download-frames']){
+  for(const id of ['reference-import-file','reference-import-brief','reference-analyze']){
     $(id).disabled=busy;
   }
   $('reference-import-review').disabled=busy;
@@ -3597,7 +3578,6 @@ importFile.onchange=async()=>{
   draft.file=null;draft.frames=[];
   draft.rows.forEach(row=>{row.frames=[];});
   $('reference-import-frames').replaceChildren();
-  $('reference-download-frames').hidden=true;
   const file=importFile.files[0];
   if(!file)return;
   setImportBusy(true);importStatus.textContent='Reading reference…';
@@ -3611,7 +3591,6 @@ importFile.onchange=async()=>{
       image.alt=caption;image.src=frame.canvas.toDataURL('image/jpeg',.7);
       figure.append(image,heading(caption,'figcaption'));$('reference-import-frames').append(figure);
     }
-    $('reference-download-frames').hidden=!file.type.startsWith('video/');
     importStatus.textContent=frames.length===1?'Reference ready.':frames.length+' frames sampled.';
   }catch(error){if(!draft.job.signal.aborted)importStatus.textContent=error.message;}
   finally{if(draft===referenceImport)setImportBusy(false);}
@@ -3619,36 +3598,9 @@ importFile.onchange=async()=>{
 function frameCaption(index,frame){
   return 'Frame '+(index+1)+(frame.time===null?'':' · '+frame.time.toFixed(2)+' s');
 }
-function referenceContactSheet(frames){
-  const canvas=document.createElement('canvas'),count=Math.min(2,frames.length),width=520,height=314;
-  canvas.width=count*width;canvas.height=Math.ceil(frames.length/count)*height;
-  const context=canvas.getContext('2d');
-  context.fillStyle='#141b25';context.fillRect(0,0,canvas.width,canvas.height);context.font='17px sans-serif';
-  frames.forEach((frame,index)=>{
-    const x=index%count*width,y=Math.floor(index/count)*height;
-    const scale=Math.min((width-16)/frame.canvas.width,(height-33)/frame.canvas.height);
-    context.drawImage(frame.canvas,x+8,y+8,frame.canvas.width*scale,frame.canvas.height*scale);
-    context.fillStyle='#fff';context.fillText(frameCaption(index,frame),x+8,y+height-8);
-  });
-  return canvas;
-}
 function downloadReferenceFile(blob,name){
   const url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
-}
-$('reference-copy-instructions').onclick=async()=>{
-  try{
-    const source=referenceImport.file?.type.startsWith('image/')?'Treat the attached photo as Frame 1.':'';
-    await navigator.clipboard.writeText(referenceInstructions+'\n\n'+source+'\nDescription: '+importBrief.value.trim());
-    importStatus.textContent='Request copied. Paste it into ChatGPT.';
-  }catch{importStatus.textContent='Clipboard access unavailable in this browser.';}
-};
-$('reference-download-frames').onclick=async()=>{
-  try{downloadReferenceFile(await referenceJPEG(referenceContactSheet(referenceImport.frames)),'reference-frames.jpg');}
-  catch{importStatus.textContent='Could not export the frame sheet.';}
-};
-function readLayoutText(text){
-  return JSON.parse(text.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
 }
 function referenceVector(input,defaults,min,max){
   return defaults.map((value,index)=>typeof input?.[index]==='number'&&Number.isFinite(input[index])
@@ -3675,40 +3627,40 @@ function normalizeReferenceLayout(payload,frameCount){
 }
 function applyReferenceLayout(payload){
   referenceImport.rows=normalizeReferenceLayout(payload,referenceImport.frames.length);
-  $('reference-chatgpt').open=false;
+  $('reference-add-to-workspace').textContent='Add to Workspace';
   refreshImportRows();
   importStatus.textContent='Review the suggested names, then add the assets to Workspace.';
   $('reference-import-rows').querySelector('input')?.focus();
 }
-$('reference-read-layout').onclick=()=>{
-  try{applyReferenceLayout(readLayoutText($('reference-layout-response').value));}
-  catch(error){importStatus.textContent=error instanceof SyntaxError?'Paste the full ChatGPT reply for the copied request.':error.message;}
-};
 $('reference-analyze').onclick=async()=>{
   const draft=referenceImport,brief=importBrief.value.trim();
+  if(!draft)return;
   if(!draft.frames.length&&!brief){importStatus.textContent='Add a photo, walkthrough, or description first.';return;}
-  setImportBusy(true);importStatus.textContent='Analyzing the reference…';
+  setImportBusy(true);
+  $('reference-analyze-label').textContent='Generating layout…';
+  importStatus.textContent='Analyzing the reference…';
   try{
     const frames=draft.frames.map(({canvas,time},index)=>({image:canvas.toDataURL('image/jpeg',.72),
       label:frameCaption(index,{time})}));
     const response=await fetch('/api/analyze-reference',{method:'POST',signal:draft.job.signal,
-      headers:{'Content-Type':'application/json','X-Reference-Access':$('reference-access-code').value.trim()},
+      headers:{'Content-Type':'application/json'},
       body:JSON.stringify({brief,frames})});
     const result=await response.json().catch(()=>null);
-    if(response.status===403&&draft===referenceImport){
-      $('reference-ai-settings').hidden=false;
-      $('reference-access-code').focus();
-      importStatus.textContent='Enter the project access code to use in-app analysis.';
-      return;
+    if([401,403,503].includes(response.status)){
+      throw new Error('AI layout generation is unavailable in this preview. No credits were used.');
     }
-    if(!response.ok)throw new Error(result?.error??'Automatic analysis is unavailable on this deployment.');
+    if(!response.ok)throw new Error('Could not generate a layout. No credits were used.');
     if(draft===referenceImport)applyReferenceLayout(result);
   }catch(error){
     if(draft===referenceImport&&!draft.job.signal.aborted){
       importStatus.textContent=error.message;
-      $('reference-chatgpt').open=true;
     }
-  }finally{if(draft===referenceImport)setImportBusy(false);}
+  }finally{
+    if(draft===referenceImport){
+      $('reference-analyze-label').textContent='Generate 3D layout';
+      setImportBusy(false);
+    }
+  }
 };
 function blankReferenceAsset(index){
   return {name:'',type:'Object',shape:'box',size:[1,1,1],position:[index*1.5,0],
