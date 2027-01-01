@@ -327,7 +327,7 @@ header{flex:none}
     <button data-pan="down" aria-label="Pan down" title="Pan down">↓</button>
   </div>
   <div id="object-menu" class="build-menu" hidden>
-    <div id="object-menu-main"><button id="choose-ground-material" aria-controls="ground-material-menu" hidden>Choose Material</button><button id="save-as-asset" hidden>Save as asset</button><button id="clone-object" title="Clone (Ctrl/⌘+D)">Clone</button><button id="delete-object">Delete</button></div>
+    <div id="object-menu-main"><button id="choose-ground-material" aria-controls="ground-material-menu" hidden>Choose Material</button><button id="group-objects" hidden>Group</button><button id="merge-objects" hidden>Merge</button><button id="save-as-asset" hidden>Save as asset</button><button id="clone-object" title="Clone (Ctrl/⌘+D)">Clone</button><button id="delete-object">Delete</button></div>
     <div id="ground-material-menu" aria-label="Ground materials" hidden></div>
   </div>
   <form id="save-asset-form" class="build-menu" aria-label="Save as asset" hidden>
@@ -845,13 +845,14 @@ function editableTitle(entity,title=heading(entity.name,'span'),cancelClick=()=>
   title.addEventListener('keydown',e=>{if(e.key==='F2')edit(e);});
   return title;
 }
-function entityButton(entity,action){
+function entityButton(entity,action,rename){
   let pending;
   const control=button(entity.name,event=>{
     clearTimeout(pending);
-    if(event.detail===0)action();else pending=setTimeout(action,280);
+    if(event.detail===0)action();
+    else if(event.detail===1)pending=setTimeout(()=>{if(control.isConnected)action();},280);
   });
-  return editableTitle(entity,control,()=>clearTimeout(pending));
+  return editableTitle(entity,control,()=>clearTimeout(pending),rename);
 }
 function focusSelection(){
   const r=rigSelection();
@@ -2035,9 +2036,19 @@ const objectList=section('Scene Objects','Scene Objects');
 inspector.append(objectList);
 const library=assetLibrary();
 for(const record of library.structures??[]){
-  objectList.append(button(record.name,()=>selectSavedStructure(record)));
+  objectList.append(entityButton(record,()=>selectSavedStructure(record),name=>{
+    if(renameSavedStructure(record.id,name))renderUI();
+  }));
 }
-objectList.append(...sceneAssets.filter(o=>o.parent&&o!==selected?.object&&savedSceneAsset(o,library)).map(o=>entityButton(o,()=>select(objectSelection(o)))));
+for(const record of sceneGroups){
+  if(!structureMembers(record).length)continue;
+  objectList.append(entityButton(record,()=>selectSavedStructure(record),name=>{
+    record.name=name;
+    if(selected?.sceneGroupId===record.id)selected.assetName=name;
+    dirty=true;saveProject();renderUI();
+  }));
+}
+objectList.append(...sceneAssets.filter(o=>o.parent&&savedSceneAsset(o,library)).map(o=>entityButton(o,()=>select(objectSelection(o)))));
 if(selected?.structure){
   const group=section(selected.assetName??'Structure','Scene Objects/Structure');
   group.className='group';group.append(heading('Drag to move together. Double-click a part to edit it.','p'));objectList.append(group);
@@ -2896,7 +2907,7 @@ function sceneMemberKey(object){
   if(object.userData.roomSide!==undefined)return assetKey(object.parent)+'/wall/'+object.userData.roomSide;
   return assetKey(object);
 }
-function selectSavedStructure(record){
+function structureMembers(record){
   const keys=new Set(record.keys),members=[];
   for(const object of sceneAssets){
     if(!object.parent)continue;
@@ -2904,9 +2915,15 @@ function selectSavedStructure(record){
       if(part.visible&&keys.has(sceneMemberKey(part)))members.push(part);
     }
   }
-  if(!members.length){$('status').textContent='This asset’s original objects are no longer in the scene';return;}
-  const [object]=members;
-  select({kind:'object',object,structure:members.length>1?new Set(members):null,assetName:record.name});
+  return members;
+}
+function structureSelection(record,members=structureMembers(record)){
+  return {kind:'object',object:members[0],structure:members.length>1?new Set(members):null,assetName:record.name,sceneGroupId:record.id};
+}
+function selectSavedStructure(record){
+  const members=structureMembers(record);
+  if(!members.length){$('status').textContent='This group’s objects are no longer in the scene';return;}
+  select(structureSelection(record,members));
 }
 function renameSavedStructure(id,name){
   return editAssetLibrary(library=>{
@@ -3317,7 +3334,7 @@ function renderAssets(el){
   });
 }
 const projectStoreKey='storyboard-projects-v1';
-let rowHeights={};
+let rowHeights={},sceneGroups=[];
 function objectState(object){
   return {name:object.name,type:object.userData.buildType,id:object.userData.assetId,baseSource:object.userData.baseSource,
     geometryVersion:object.userData.buildType?2:undefined,ground:object.userData.ground?{...object.userData.ground}:undefined,roofFootprint:object.userData.roofFootprint,roofWalls:object.userData.roofWalls,cutSide:object.userData.cutSide,
@@ -3338,7 +3355,7 @@ function serializeProject(){
   return {
     sky:{...sky},
     shots:shots.map(item=>({...item})),rigs:rigs.map(rigState),
-    objects:sceneAssets.map(objectState),rowHeights:{...rowHeights}
+    objects:sceneAssets.map(objectState),sceneGroups:structuredClone(sceneGroups),rowHeights:{...rowHeights}
   };
 }
 const sampleProject={id:'bus-stop',name:'Bus Stop',sample:true,data:serializeProject()};
@@ -3487,7 +3504,7 @@ function loadProject(project,recoverEdit=false){
   roofFacesCache={key:'',faces:[]};
   const activeObject=selected?.object,activeRig=rigSelection(),activeNode=selected?.index,wasPath=selected?.kind==='path';
   const activeGroup=selected?.structure?new Set([...selected.structure].map(sceneMemberKey)):null;
-  const assetName=selected?.assetName;
+  const assetName=selected?.assetName,sceneGroupId=selected?.sceneGroupId;
   const activeWall=activeObject?.userData.roomSide===undefined?null:wallAddress(activeObject);
   clearScreenshotPreview();releaseGalleryUrls();
   if(!recoverEdit){transformOpen=false;resetWorkspaceView();time=0;assetScope='all';assetQuery='';assetSort='manual';assetOrderDrafts.clear();}
@@ -3495,6 +3512,7 @@ function loadProject(project,recoverEdit=false){
   editingFocus=false;isolated=false;assetSelection=null;currentSkyPreset='';
   setPlaying(false);
   const data=project.data;
+  sceneGroups=structuredClone(data.sceneGroups??[]);
   shots=(Array.isArray(data.shots)?data.shots:initialShots).map(item=>({...item}));
   time=Math.min(time,totalDuration());
   if(!recoverEdit){buildCategory='Structure';fitRoof=true;buildSearch='';cameraTrackOpen=false;}
@@ -3538,7 +3556,9 @@ function loadProject(project,recoverEdit=false){
       if(activeGroup){
         const members=sceneAssets.filter(part=>part.parent).flatMap(part=>[part,...part.userData.roomWalls??[]]);
         selected.structure=new Set(members.filter(part=>part.visible&&activeGroup.has(sceneMemberKey(part))));
-        selected.assetName=assetName;
+        const record=sceneGroups.find(group=>group.id===sceneGroupId);
+        selected.assetName=record?.name??(!sceneGroupId?assetName:undefined);
+        selected.sceneGroupId=record?.id;
       }
     }
   }
@@ -4176,7 +4196,13 @@ function roomContainsObject(room,asset){
   }
   return center.y>=room.base-.15&&center.y<=room.height+.1&&roofContains(room.points,new T.Vector2(center.x,center.z));
 }
-function objectSelection(object,individual=false){
+function objectSelection(object,individual=false,part=object){
+  if(!individual){
+    const key=sceneMemberKey(object);
+    const partKey=sceneMemberKey(part);
+    const record=sceneGroups.findLast(group=>group.keys.includes(key)||group.keys.includes(partKey));
+    if(record)return structureSelection(record);
+  }
   return {kind:'object',object,structure:individual?null:enclosedStructure(object)};
 }
 function selectionIncludes(hit){
@@ -4191,7 +4217,8 @@ function toggleSceneSelection(hit,individual=false){
   const object=hit.item.object;
   const units=selected?.units??(selected?.object?[selected.structure??new Set([selected.object])]:[]);
   const explicit=individual||units.some(unit=>unit.size===1&&unit.has(hit.part));
-  const next=explicit?new Set([hit.part]):enclosedStructure(object)??new Set([object]);
+  const unit=objectSelection(object,false,hit.part);
+  const next=explicit?new Set([hit.part]):unit.structure??new Set([unit.object]);
   const match=units.findIndex(unit=>unit.size===next.size&&[...unit].every(asset=>next.has(asset)));
   const chosen=match<0?[...units,next]:units.filter((_,index)=>index!==match);
   const members=new Set(chosen.flatMap(unit=>[...unit]));
@@ -4240,7 +4267,7 @@ function beginSceneDrag(e){
   let item=hit.item;
   if(kind==='object'){
     if(!selected){
-      const next=objectSelection(item.object);
+      const next=objectSelection(item.object,false,hit.part);
       if(!next.structure)return;
       select(next);
     }
@@ -4405,14 +4432,33 @@ renderer.domElement.addEventListener('contextmenu',e=>{
   const hit=pickDraggable(e);
   const object=hit?.item?.object,rig=hit?.rig;
   if(!object&&!rig)return;
-  if(object&&!selectionIncludes(hit))select(objectSelection(object));
+  if(object&&!selectionIncludes(hit))select(objectSelection(object,false,hit.part));
   else if(rig){
     const item=hit.item??rig;
     if(selected?.kind!==item.kind||rigSelection()!==rig||selected?.index!==item.index)select(item);
   }
   showSelectionMenu(e,object,rig);
 });
+function combineSceneSelection(merge){
+  const members=saveAssetSelection(selected?.structure??new Set());
+  if(members.length<2)return;
+  const keys=members.map(sceneMemberKey);
+  const prefix=merge?'Merged Object':'Object Group';
+  let number=1;
+  while(sceneGroups.some(group=>group.name===prefix+' '+number))number++;
+  const record={id:T.MathUtils.generateUUID(),name:prefix+' '+number,keys};
+  if(merge)sceneGroups=sceneGroups.filter(group=>!group.keys.every(key=>keys.includes(key)));
+  sceneGroups.push(record);
+  objectMenu.hidden=true;
+  select(structureSelection(record,members));
+  dirty=true;saveProject();
+  renderer.domElement.focus({preventScroll:true});
+}
+$('group-objects').onclick=()=>combineSceneSelection(false);
+$('merge-objects').onclick=()=>combineSceneSelection(true);
 function showSelectionMenu(e,object,rig){
+  const multiple=!!object&&(selected?.units?.length??0)>1&&saveAssetSelection(selected.structure??new Set()).length>1;
+  $('group-objects').hidden=$('merge-objects').hidden=!multiple;
   $('save-as-asset').hidden=!object;
   const main=$('object-menu-main'),materials=$('ground-material-menu'),choose=$('choose-ground-material');
   const ground=object?.userData.ground;
@@ -4493,7 +4539,7 @@ if(tab==='Workspace'){
   if(e.shiftKey&&hit?.kind==='object')toggleSceneSelection(hit);
   else if(selected){
     if(!selectionIncludes(hit))select(null);
-  }else if(hit?.item)select(hit.kind==='object'?objectSelection(hit.item.object):hit.item);
+  }else if(hit?.item)select(hit.kind==='object'?objectSelection(hit.item.object,false,hit.part):hit.item);
 }
 });
 renderer.domElement.addEventListener('dblclick',e=>{
@@ -4501,7 +4547,8 @@ renderer.domElement.addEventListener('dblclick',e=>{
   const hit=pickDraggable(e);
   if(hit?.kind!=='object')return;
   if(e.shiftKey){toggleSceneSelection(hit,true);return;}
-  if(selected?.structure?.has(hit.item.object)||enclosedStructure(hit.item.object)){
+  if(selected?.structure?.has(hit.item.object)||selected?.structure?.has(hit.part)||
+    objectSelection(hit.item.object,false,hit.part).structure){
     select(objectSelection(hit.part,true));
   }else if(selectionIncludes(hit)){isolated=!isolated;renderUI();}
 });
