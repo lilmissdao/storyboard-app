@@ -303,6 +303,10 @@ header{flex:none}
 #import-reference-dialog textarea{width:100%;min-height:4rem;resize:vertical;background:var(--panel,#131d29);color:inherit;border:1px solid var(--line,#344354);border-radius:5px;padding:.55rem}
 #import-reference-dialog fieldset{border:1px solid var(--line,#344354);border-radius:6px;padding:.75rem}
 #import-reference-dialog h2,#import-reference-dialog p{margin:0}
+#import-reference-dialog #reference-import-status:empty{display:none}
+#import-reference-dialog #reference-ai-settings[hidden]{display:none}
+#import-reference-dialog .reference-import-source{display:grid;gap:.4rem}
+#import-reference-dialog .reference-import-source input{justify-self:start}
 #import-reference-dialog :is(.import-heading,.import-entry){display:grid;grid-template-columns:minmax(130px,1fr) 98px minmax(90px,1fr) minmax(120px,1fr) auto;align-items:center;gap:.45rem}
 #import-reference-dialog :is(input,select){min-width:0;max-width:100%}
 #import-reference-dialog .import-entry>input{width:100%}
@@ -325,20 +329,16 @@ header{flex:none}
 <dialog id="import-reference-dialog" aria-labelledby="import-reference-title">
   <form id="import-reference-form">
     <div class="row"><h2 id="import-reference-title">Import Reference</h2><button type="button" id="close-reference-import">Cancel</button></div>
-    <label>Photo or walkthrough video <input id="reference-import-file" type="file" accept="image/*,video/*"></label>
-    <label>Describe the layout or add context <textarea id="reference-import-brief" maxlength="3000" placeholder="A street with a restaurant at the corner and a park across from it"></textarea></label>
+    <label class="reference-import-source">Photo or walkthrough video <input id="reference-import-file" type="file" accept="image/*,video/*"></label>
+    <label class="reference-import-source">Description (optional) <textarea id="reference-import-brief" maxlength="3000" placeholder="What should the 3D scene include?"></textarea></label>
     <div id="reference-import-frames" class="import-contact"></div>
-    <div class="row"><button type="button" id="reference-analyze">Analyze reference</button><button type="button" id="reference-manual">Add asset manually</button></div>
-    <details id="reference-ai-settings">
-      <summary>Analysis options</summary>
-      <label>Project analysis access code <input id="reference-access-code" type="password" autocomplete="off"></label>
-      <p>Analyze sends the description and sampled images to the configured OpenAI service.</p>
-    </details>
+    <div class="row"><button type="button" id="reference-analyze" hidden>Analyze reference</button><button type="button" id="reference-manual">Add asset manually</button></div>
+    <label id="reference-ai-settings" hidden>Project analysis access code <input id="reference-access-code" type="password" autocomplete="off"></label>
     <details id="reference-chatgpt">
       <summary>Analyze with ChatGPT</summary>
-      <p>Attach the frame sheet in ChatGPT with the copied instructions, then paste the layout response here.</p>
-      <div class="row"><button type="button" id="reference-copy-instructions">Copy instructions</button><button type="button" id="reference-download-frames" hidden>Download frame sheet</button></div>
-      <label>Layout response <textarea id="reference-layout-response" spellcheck="false"></textarea></label>
+      <p>Copy the instructions into ChatGPT. If you uploaded a photo or video, attach the frame sheet too.</p>
+      <div class="row"><button type="button" id="reference-copy-instructions">Copy instructions</button><button type="button" id="reference-download-frames" hidden>Download frame sheet</button><a href="https://chatgpt.com/" target="_blank" rel="noopener">Open ChatGPT</a></div>
+      <label class="reference-import-source">Paste the layout from ChatGPT <textarea id="reference-layout-response" spellcheck="false"></textarea></label>
       <button type="button" id="reference-read-layout">Load layout</button>
     </details>
     <fieldset id="reference-import-review" hidden>
@@ -3511,12 +3511,19 @@ function openReferenceImport(){
   $('reference-import-folder').replaceChildren(new Option('Imported references',''),
     ...assetLibrary().folders.map(folder=>new Option(folder.name,folder.id)));
   $('reference-chatgpt').open=false;
-  $('reference-ai-settings').open=false;
+  $('reference-ai-settings').hidden=true;
+  const analyze=$('reference-analyze');
+  analyze.hidden=true;
   $('reference-import-frames').replaceChildren();
   $('reference-download-frames').hidden=true;
   importStatus.textContent='';
   refreshImportRows();
   importDialog.showModal();
+  const draft=referenceImport;
+  fetch('/api/analyze-reference',{signal:draft.job.signal,cache:'no-store'})
+    .then(response=>response.ok?response.json():null)
+    .then(status=>{if(draft===referenceImport&&!draft.job.signal.aborted)analyze.hidden=status?.available!==true;})
+    .catch(()=>{});
 }
 $('close-reference-import').onclick=()=>importDialog.close();
 importDialog.addEventListener('close',()=>{
@@ -3685,13 +3692,18 @@ $('reference-analyze').onclick=async()=>{
       headers:{'Content-Type':'application/json','X-Reference-Access':$('reference-access-code').value.trim()},
       body:JSON.stringify({brief,frames})});
     const result=await response.json().catch(()=>null);
+    if(response.status===403&&draft===referenceImport){
+      $('reference-ai-settings').hidden=false;
+      $('reference-access-code').focus();
+      importStatus.textContent='Enter the project access code to use in-app analysis.';
+      return;
+    }
     if(!response.ok)throw new Error(result?.error??'Automatic analysis is unavailable on this deployment.');
     if(draft===referenceImport)applyReferenceLayout(result);
   }catch(error){
     if(draft===referenceImport&&!draft.job.signal.aborted){
       importStatus.textContent=error.message;
       $('reference-chatgpt').open=true;
-      if(error.message.includes('access code'))$('reference-ai-settings').open=true;
     }
   }finally{if(draft===referenceImport)setImportBusy(false);}
 };
